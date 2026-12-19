@@ -1146,7 +1146,8 @@ rule RejectCandidate {
 -- GitHub adapter field mapping (backend: Adapter.GitHub.mapRepository).
 -- One request per page of 100 repositories of GET /users/{user}/repos with
 -- type=owner, and one per repository for its languages. Forks are skipped
--- unless include_forks.
+-- unless include_forks. GitHub allows 60 requests an hour without a token
+-- and 5000 with one (D39).
 --
 --   source_id      the numeric repository id
 --   kind           project
@@ -1602,3 +1603,11 @@ open question "Should re-import compare bullets? Options under discussion: no (n
 -- D38 Withdraw is legal from drafted, with or without attachments, so
 --     practice drafts can be closed without being committed (the user's
 --     answer of 2026-12-19).
+-- D39 GitHub requests: after listing, the run compares the requests left
+--     in the rate-limit window with the languages requests it still needs
+--     and stops before making any when they do not fit. A refused request
+--     stops the run at once, so no request is spent after a refusal, and
+--     nothing is staged. A refusal for the rate limit says when the window
+--     resets and that a token raises the limit; any other refusal carries
+--     GitHub's own message. In the dev shell, cv-run passes .dev/github-token
+--     as CV_GITHUB_TOKEN_FILE when that file exists.

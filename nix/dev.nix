@@ -5,7 +5,9 @@
 #   cv-db-stop    stop it
 #   cv-frontend   compile the frontend and bundle it into frontend/dist
 #   cv-run        run the backend against the dev database, serving
-#                 frontend/dist on http://127.0.0.1:8080
+#                 frontend/dist on http://127.0.0.1:8080. A GitHub token in
+#                 .dev/github-token and a TMDb key in .dev/tmdb-key are
+#                 used when those files exist.
 #   cv-test       run the backend tests
 { pkgs, name, psCommand }:
 
@@ -78,6 +80,15 @@ let
       export CV_TYPST_BIN="${pkgs.typst}/bin/typst"
       export CV_TEMPLATE_DIR="$ROOT/backend/templates"
       export CV_STATIC_DIR="$ROOT/frontend/dist"
+      if [ -s "$DEV/github-token" ]; then
+        export CV_GITHUB_TOKEN_FILE="$DEV/github-token"
+        echo "Using the GitHub token in $DEV/github-token"
+      else
+        echo "No GitHub token in $DEV/github-token: GitHub allows 60 requests an hour, one per repository on import"
+      fi
+      if [ -s "$DEV/tmdb-key" ]; then
+        export CV_TMDB_KEY_FILE="$DEV/tmdb-key"
+      fi
       cd "$ROOT/backend"
       exec cabal run ${name}
     '';

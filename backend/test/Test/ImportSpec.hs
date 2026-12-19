@@ -6,7 +6,7 @@ import Data.Text (Text)
 import Data.Time (UTCTime (..), fromGregorian)
 import Test.Hspec
 
-import Adapter.GitHub (languageShares, mapRepository)
+import Adapter.GitHub (describeFailure, enoughBudget, languageShares, mapRepository)
 import Adapter.Imdb (Basics (..), Principal (..), mapCredit, parseBasics, parsePrincipal)
 import Domain.Decide (decideAll)
 import Domain.ImportDiff
@@ -74,6 +74,21 @@ spec = do
           taken = applyDiffEvents general now staged [FieldDescription] edited
       [e | EntrySaved e <- untouched] `shouldBe` []
       [(entryTitle e, entryDescription e) | EntrySaved e <- taken] `shouldBe` [("Chase, renamed", inGeneral "new")]
+
+  describe "GitHub requests" $ do
+    it "names the rate limit and the reset time when no requests are left" $
+      describeFailure False 403 (Just 0) (Just 1766160000) Nothing "https://api.github.com/x"
+        `shouldBe` "GitHub's rate limit is used up (60 requests an hour without a token). It resets at 16:00 UTC. Set CV_GITHUB_TOKEN_FILE to a file holding a GitHub token to raise it."
+    it "does not suggest a token when one is set" $
+      describeFailure True 429 (Just 0) Nothing Nothing "https://api.github.com/x"
+        `shouldBe` "GitHub's rate limit is used up (5000 requests an hour with a token)."
+    it "passes GitHub's own message on for any other refusal" $
+      describeFailure False 403 (Just 12) Nothing (Just "Resource not accessible") "https://api.github.com/x"
+        `shouldBe` "GitHub answered 403 for https://api.github.com/x: Resource not accessible"
+    it "stops before the languages requests when too few are left" $ do
+      enoughBudget (Just 40) 41 `shouldBe` False
+      enoughBudget (Just 41) 41 `shouldBe` True
+      enoughBudget Nothing 41 `shouldBe` True
 
   describe "GitHub mapping" $ do
     it "keeps languages at ten percent or more, largest first" $
