@@ -395,8 +395,8 @@ roleOf job = T.toLower (T.strip (fst (T.breakOn ":" (fst (T.breakOn " (" job))))
 --   kind          Credit
 --   title         the title line
 --   url           none; copied text carries no links
---   dates         January of the first year until January of the last
---                 (D28); until present for an open span; undated without
+--   dates         the first year until the last, as year-only dates
+--                 (D44); until present for an open span; undated without
 --                 a year line
 --   description   the jobs as IMDb writes them, joined by ", ", then the
 --                 episode count and the production status in parentheses
@@ -446,9 +446,9 @@ describe c =
 datesOf :: Maybe Years -> DateRange
 datesOf = \case
   Nothing -> Undated
-  Just (OneYear y) -> Dated (YearMonth y 1) (Until (YearMonth y 1))
-  Just (YearSpan y z) -> Dated (YearMonth y 1) (Until (YearMonth (max y z) 1))
-  Just (FromYear y) -> Dated (YearMonth y 1) Present
+  Just (OneYear y) -> Dated (yearOnly y) (Until (yearOnly y))
+  Just (YearSpan y z) -> Dated (yearOnly y) (Until (yearOnly (max y z)))
+  Just (FromYear y) -> Dated (yearOnly y) Present
 
 yearsText :: Years -> Text
 yearsText = \case

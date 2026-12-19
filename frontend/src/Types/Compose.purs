@@ -65,6 +65,35 @@ type Section =
   , sectionMaxBullets :: Int
   }
 
+-- How a roll orders the entries it lists.
+data RollOrder = NewestFirst | MostDaysFirst
+
+derive instance Eq RollOrder
+
+rollOrderName :: RollOrder -> String
+rollOrderName = case _ of
+  NewestFirst -> "NewestFirst"
+  MostDaysFirst -> "MostDaysFirst"
+
+instance ReadForeign RollOrder where
+  readImpl = readEnum "RollOrder" [ Tuple "NewestFirst" NewestFirst, Tuple "MostDaysFirst" MostDaysFirst ]
+
+instance WriteForeign RollOrder where
+  writeImpl = writeImpl <<< rollOrderName
+
+-- A list of other entries printed under one entry, such as the credits
+-- behind a job. The backend decides which entries it lists in a document.
+type Roll =
+  { rollEntry :: Id EntryT
+  , rollKinds :: Array EntryKind
+  , rollQuery :: Query
+  , rollOrder :: RollOrder
+  , rollMax :: Int
+  , rollMinDays :: Int
+  , rollPins :: Array (Id EntryT)
+  , rollExclusions :: Array (Id EntryT)
+  }
+
 type Profile =
   { profileId :: Id ProfileT
   , profileName :: String
@@ -189,6 +218,10 @@ type ResolvedText = { resolvedText :: String, resolvedRegister :: Id RegisterT }
 
 type ResolvedBullet = { rbId :: Id BulletT, rbText :: ResolvedText, rbScore :: Int, rbPinned :: Boolean }
 
+-- One entry as a roll prints it. riYears is already formatted by the
+-- backend: "2016", "2019–2020", or empty when undated.
+type RollItem = { riEntry :: Id EntryT, riTitle :: String, riYears :: String, riDays :: Int }
+
 type ResolvedEntry =
   { reId :: Id EntryT
   , reKind :: EntryKind
@@ -199,6 +232,7 @@ type ResolvedEntry =
   , reDates :: DateRange
   , reDescription :: Maybe ResolvedText
   , reBullets :: Array ResolvedBullet
+  , reRoll :: Array RollItem
   , reScore :: Int
   , rePinned :: Boolean
   }
@@ -220,6 +254,7 @@ data ResolveWarning
   | PinsExceedBulletLimit { warnSection :: Id SectionT, warnEntry :: Id EntryT, warnPinned :: Int, warnLimit :: Int }
   | IneffectivePin { warnItem :: ItemRef }
   | RepeatedEntry { warnEntry :: Id EntryT, warnSections :: Array (Id SectionT) }
+  | PinsExceedRollLimit { warnEntry :: Id EntryT, warnPinned :: Int, warnLimit :: Int }
   | UnfilledPlaceholder { warnItem :: ItemRef, warnPlaceholder :: String }
   | UnknownPlaceholder { warnItem :: ItemRef, warnPlaceholder :: String }
 
@@ -229,6 +264,7 @@ instance ReadForeign ResolveWarning where
     "PinsExceedBulletLimit" -> PinsExceedBulletLimit <$> readImpl f
     "IneffectivePin" -> IneffectivePin <$> readImpl f
     "RepeatedEntry" -> RepeatedEntry <$> readImpl f
+    "PinsExceedRollLimit" -> PinsExceedRollLimit <$> readImpl f
     "UnfilledPlaceholder" -> UnfilledPlaceholder <$> readImpl f
     "UnknownPlaceholder" -> UnknownPlaceholder <$> readImpl f
     other -> unknownTag "ResolveWarning" other

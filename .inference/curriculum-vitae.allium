@@ -37,16 +37,20 @@
 --     backend's DomainEvent), EventRecord, LibraryView, CoverageReport,
 --     Snapshot, SnapshotSummary, ShareToken, Application,
 --     ApplicationStatus, ApplicationCommand, SourceSpec, Candidate (the
---     import candidate), FieldDiff, Decision, ImportRun.
+--     import candidate), FieldDiff, Decision, ImportRun, Roll, RollItem,
+--     WorkDay, Attribution, WorkGroup, Suggestion, WorkLogView,
+--     CalendarResult, DayCount.
 
 ----------------------------------------------------------------------
 -- Value Types
 ----------------------------------------------------------------------
 
--- A calendar month. month is 1 to 12.
+-- A point on the calendar to the precision it is known: a month, or a year
+-- alone when the month is not known (D44). month, when present, is 1 to
+-- 12. A year-only point prints as the year: "2014", "2014 to 2016".
 value YearMonth {
     year: Integer
-    month: Integer
+    month: Integer?
 }
 
 -- An undated entry is its own constructor. It is not a range with missing
@@ -161,8 +165,21 @@ value ResolvedEntry {
     dates: DateRange
     description: ResolvedText?
     bullets: List<ResolvedBullet>
+    -- The entries the Entry's Roll lists in this document (step 7b).
+    roll: List<RollItem>
     score: Integer
     pinned: Boolean
+}
+
+-- One entry as a roll prints it: "Patriots Day (2016)". years is the start
+-- year, "start-end" with an en dash when the years differ, "start-" with
+-- an en dash for a range still open, and empty when undated. days is the
+-- number of distinct dates of work days counting toward the entry.
+value RollItem {
+    entry: Entry
+    title: String
+    years: String
+    days: Integer
 }
 
 value ResolvedParagraph {
@@ -181,7 +198,7 @@ value ResolvedSection {
 
 value ResolveWarning {
     kind: pins_exceed_entry_limit | pins_exceed_bullet_limit | ineffective_pin | repeated_entry
-        | unfilled_placeholder | unknown_placeholder
+        | unfilled_placeholder | unknown_placeholder | pins_exceed_roll_limit
     section: Section?
     entry: Entry?
     item: ItemRef?
@@ -517,6 +534,45 @@ entity SourceLink {
 }
 
 ----------------------------------------------------------------------
+-- Entities: rolls and the work log
+----------------------------------------------------------------------
+
+-- Other entries printed under one Entry as one compact line, such as the
+-- credits behind a job (D45). At most one Roll per Entry. pins and
+-- exclusions never share an entry and never hold the owner.
+entity Roll {
+    owner: Entry
+    kinds: Set<EntryKind>
+    query: Query
+    order: newest_first | most_days_first
+    max: Integer
+    min_days: Integer
+    pins: List<Entry>
+    exclusions: List<Entry>
+}
+
+-- One day of work, from the work calendar or logged by hand (D46).
+-- wrap is a date and time because a night shoot wraps the next day; a
+-- day with a wrap has a call, and the wrap comes after the call.
+-- calendar_uid is the calendar event's UID; no two days share one.
+entity WorkDay {
+    date: Date
+    call: Time?
+    wrap: Timestamp?
+    production: String?
+    location: String?
+    title: String
+    note: String
+    calendar_uid: String?
+    attribution: unassigned | counts_toward | not_work
+    entry: Entry when attribution = counts_toward
+
+    -- The days that count toward an Entry, counted by distinct date.
+    days_worked(e: Entry): WorkDays where attribution = counts_toward and entry = e
+                           count distinct date
+}
+
+----------------------------------------------------------------------
 -- Configuration
 ----------------------------------------------------------------------
 
@@ -540,6 +596,10 @@ config {
     -- Optional adapter credentials, each named by file.
     github_token_file: String?
     tmdb_key_file: String?
+    -- Optional file holding the work calendar's published link. The link
+    -- is a secret: anyone who has it can read the calendar. Error text
+    -- never repeats it.
+    work_calendar_url_file: String?
     -- How long the composer waits after a change before asking the backend.
     compose_debounce: Duration = 250.milliseconds
 }
@@ -619,9 +679,9 @@ rule DeleteUnusedTag {
     requires: tag_uses(tag) = 0
     ensures: not exists tag
     @guidance
-        -- tag_uses counts items that carry the tag, Targets that weight it
-        -- and section queries that name it. A tag in use is refused with a
-        -- message that says to merge it instead.
+        -- tag_uses counts items that carry the tag, Targets that weight it,
+        -- section queries that name it and roll queries that name it. A tag
+        -- in use is refused with a message that says to merge it instead.
 }
 
 rule MergeTag {
@@ -638,6 +698,8 @@ rule MergeTag {
             ReweightedForMerge(t, from, into)
         for s in Sections:
             s.query = replace_tag(s.query, from, into)
+        for r in Rolls:
+            r.query = replace_tag(r.query, from, into)
         not exists from
     @guidance
         -- ReweightedForMerge: a Target that weighted only from now weights
@@ -681,7 +743,9 @@ rule SaveEntry {
     @guidance
         -- A Saved command carries the whole new value. It creates the record
         -- when the id is new and replaces it otherwise.
-        -- valid_dates: month 1 to 12, and an end month not before the start.
+        -- valid_dates: a year from 1900 to 2200, a month, when present, from
+        -- 1 to 12, and an end not before the start. When either end is a
+        -- year only, the years decide (D44).
         -- valid_variants: see OneDefaultVariant and OneVariantPerRegister.
         -- An entry's default register text may be empty, because an entry
         -- may have no description (D10). Saving an entry may reorder its
@@ -691,7 +755,12 @@ rule SaveEntry {
 
 rule DeleteEntry {
     when: Applied(EntryDeleted(entry))
+    requires: days_worked(entry) = 0
     ensures:
+        not exists the Roll owned by entry
+        for r in Rolls:
+            r.pins = r.pins without entry
+            r.exclusions = r.exclusions without entry
         for b in entry.bullets:
             not exists b
         for s in Selections:
@@ -700,7 +769,9 @@ rule DeleteEntry {
         not exists entry
     @guidance
         -- A tombstone in the log. Snapshots that included the entry keep
-        -- their own copy and stay intact.
+        -- their own copy and stay intact. An entry that work days count
+        -- toward is refused with the number of days, so attribution is
+        -- never lost silently (D48).
 }
 
 rule SaveBullet {
@@ -879,6 +950,22 @@ rule ConfigureLint {
 --   locations are not filled.
 --
 -- Step 7. Drop sections that end up with no entries or paragraphs.
+--
+-- Step 7b. Rolls (D45). Walk the kept entries in document order: sections
+--   in order, entries in order. An entry is claimed when it is in the
+--   document in full or listed by an earlier roll. For a kept Entry that
+--   owns a Roll, the candidates are the entries that are not the owner,
+--   not in the roll's exclusions, not excluded by the Selection and not
+--   claimed. Of those, the roll's pins are listed whatever their tags and
+--   days. The others are listed when their kind is in kinds, their tags
+--   satisfy query, and days_worked is at least min_days, up to max less
+--   the number of pins, best first by the roll's order. The listed
+--   entries are then shown in the roll's order: newest_first is recency
+--   descending (as in step 4), then title, then id; most_days_first is
+--   days_worked descending, then the same. Every listed entry becomes
+--   claimed. When the pins alone exceed max, every pin is listed and a
+--   pins_exceed_roll_limit warning is attached. A listed entry counts as
+--   included in the document for coverage and pin checks.
 --
 -- Step 8. Attach warnings. ineffective_pin for each pinned item that is
 --   not in the document. repeated_entry for each Entry that appears in
@@ -1159,6 +1246,118 @@ rule RejectCandidate {
     ensures: candidate.status = rejected
 }
 
+----------------------------------------------------------------------
+-- Rolls and the work log
+----------------------------------------------------------------------
+
+rule SaveRoll {
+    when: Applied(RollSaved(roll))
+    requires: exists roll.owner
+    requires: roll.kinds is not empty
+    requires: roll.max >= 1
+    requires: roll.min_days >= 0
+    requires: query_tags(roll.query).all(t => exists t)
+    requires: (roll.pins + roll.exclusions).all(e => exists e and e != roll.owner)
+    requires: roll.pins + roll.exclusions has no entry twice
+    ensures: Roll(roll.owner) = roll
+}
+
+rule RemoveRoll {
+    when: Applied(RollRemoved(entry))
+    requires: exists Roll(entry)
+    ensures: not exists Roll(entry)
+}
+
+rule SaveWorkDay {
+    when: Applied(WorkDaySaved(day))
+    requires: day.title != ""
+    requires: day.production = null or day.production != ""
+    requires: day.location = null or day.location != ""
+    requires: day.wrap = null or (day.call != null and day.wrap > day.date at day.call)
+    requires: day.attribution != counts_toward or exists day.entry
+    requires: day.calendar_uid = null
+              or WorkDays.none(o => o != day and o.calendar_uid = day.calendar_uid)
+    ensures: WorkDay = day
+}
+
+rule AttributeWorkDays {
+    when: Applied(WorkDaysAttributed(days, attribution, entry))
+    requires: days is not empty and has no day twice
+    requires: days.all(d => exists d)
+    requires: attribution != counts_toward or exists entry
+    ensures:
+        for d in days:
+            d.attribution = attribution
+            d.entry = entry
+}
+
+rule DeleteWorkDay {
+    when: Applied(WorkDayDeleted(day))
+    requires: exists day
+    ensures: not exists day
+}
+
+rule ImportCalendar {
+    when: UserImportsCalendar(text)
+    requires: calendar_events(text) is not empty
+    ensures:
+        for d in calendar_work_days(text), first event per UID:
+            if exists o in WorkDays where o.calendar_uid = d.uid:
+                o.date, o.call, o.wrap, o.production, o.location, o.title = d's
+            else:
+                WorkDay.created(date: d.date, call: d.call, wrap: d.wrap,
+                                production: d.production, location: d.location,
+                                title: d.title, note: "", calendar_uid: d.uid,
+                                attribution: unassigned)
+    ensures: CalendarResult(events, work_days, added, updated, unchanged)
+    @guidance
+        -- D46. Backend: Adapter.ICal, Service.RecordWorkDays. Only days whose
+        -- fields changed become WorkDaySaved events, committed as one
+        -- batch. Text with no events is refused as input. A UTC time is
+        -- read as the server's wall-clock time at that instant; a TZID time
+        -- as written; an all-day event gives a date with no times. A
+        -- recurring event is read as its first occurrence.
+}
+
+rule SyncCalendar {
+    when: UserSyncsCalendar
+    requires: config.work_calendar_url_file is set
+    ensures: ImportCalendar(text fetched from the link)
+    @guidance
+        -- A webcal:// link is fetched over https. A failure is an upstream
+        -- error whose text does not contain the link.
+}
+
+surface WorkLogScreen {
+    facing user: User
+
+    exposes:
+        WorkDays
+        work_groups(WorkDays)
+        config.work_calendar_url_file is set
+
+    provides:
+        UserImportsCalendar(text)
+        UserSyncsCalendar
+            when config.work_calendar_url_file is set
+        UserSendsCommands(commands)
+
+    @guidance
+        -- Pages.WorkLog. work_groups and their suggestions are D47
+        -- (Domain.WorkMatch); groups are ordered by their last day, most
+        -- recent first. A group acts on its unassigned days only: take a
+        -- suggestion, choose an entry, mark them not work, or create a
+        -- credit. "Create credit from these days" sends one batch: a new
+        -- credit titled with the group's label, dated from the month of
+        -- its first unassigned day to the month of its last, then those
+        -- days attributed to it. Each day can be reassigned on its own.
+        -- The date range tool attributes every unassigned day between two
+        -- dates, by default only days with no production. A day logged by
+        -- hand takes HH:MM times; a wrap earlier than the call is on the
+        -- next day. Only a day logged by hand can be deleted here; a
+        -- calendar day would come back on the next import.
+}
+
 -- GitHub adapter field mapping (backend: Adapter.GitHub.mapRepository).
 -- One request per page of 100 repositories of GET /users/{user}/repos with
 -- type=owner, and one per repository for its languages. Forks are skipped
@@ -1386,6 +1585,8 @@ surface LibraryScreens {
         Paragraphs
         Tags
         Registers
+        Rolls
+        for e in Entries: days_worked(e)
         lint_warnings(Library)
 
     provides:
@@ -1399,7 +1600,10 @@ surface LibraryScreens {
         -- Pages.Entries, Pages.Paragraphs, Pages.Vocabulary. An editor
         -- holds a draft and sends it as one batch on Save. A new entry is
         -- created empty, then its bullets, then the entry again with the
-        -- bullets in order. Merging a tag asks for confirmation first.
+        -- bullets in order, then its Roll, or the removal of a Roll it no
+        -- longer has. Merging a tag asks for confirmation first. A date box
+        -- takes YYYY-MM, or YYYY for a year-only date. A new Roll lists
+        -- credits, newest first, twelve at most, matching every tag.
 }
 
 surface StructureScreens {
@@ -1635,6 +1839,7 @@ open question "Should re-import compare bullets? Options under discussion: no (n
 -- D27 GitHub stars map to priority, so starred repositories rank first
 --     among equal scores.
 -- D28 A source that gives only a year maps it to January of that year.
+--     Superseded by D44.
 -- D29 Adapter credentials are read from files named in configuration and
 --     never arrive in a request.
 --
@@ -1698,3 +1903,36 @@ open question "Should re-import compare bullets? Options under discussion: no (n
 --     and a paste. Title comparison ignores case, spaces and punctuation;
 --     years must overlap unless either side is undated. Similarity is a
 --     hint on the review screen and never decides anything by itself.
+-- D44 A date may be a year alone. IMDb, the IMDb datasets and a paste give
+--     years only, and printing those as January put a month on a resume
+--     that nobody worked in. A year-only date prints as the year. Dates
+--     stored before this change keep the month they were stored with;
+--     importing again offers the year-only dates as source changes.
+-- D45 A job lists its credits through a Roll: a tag query, not links
+--     made one by one. Credits imported later join the list by their
+--     tags. A credit appears once per document: in full if a section
+--     shows it, otherwise in the first roll that lists it, so two jobs
+--     whose rolls overlap do not repeat a title.
+-- D46 Work days come from the user's work calendar by the Call Time rule:
+--     an event whose title ends in "Call Time", or whose description has
+--     a "Project nickname:" or "Project Name:" line, which the user's
+--     call-time shortcut writes. The production is that line's value, or
+--     the title before "Call Time". Days are matched to stored days by
+--     the event UID, so importing again updates the date, times,
+--     production, location and title and keeps the note and attribution.
+--     A day whose event left the calendar is kept. Work days do not pass
+--     through import review, because they never appear in a document;
+--     they only count toward entries, and assigning them is the review.
+--     Older calendar events with neither marker are not read, because
+--     nothing in them tells work from anything else.
+-- D47 The work log groups days by production with case, spaces and
+--     punctuation ignored, and suggests where a group's unassigned days
+--     go: first the entries other days of the group already count toward,
+--     then credits, employment and projects whose title matches the
+--     production by its words or its initials and whose dates could hold
+--     the days. Shooting runs up to three years before the release year
+--     IMDb gives, so a credit dated from year s to e can hold days from
+--     s - 3 to e. Suggestions are applied only when the user picks one.
+-- D48 An entry that work days count toward cannot be deleted until those
+--     days are moved or unassigned, so deleting an entry never drops
+--     attribution without the user seeing it.

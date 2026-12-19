@@ -2,8 +2,9 @@ module Types.Events where
 
 import Data.Maybe (Maybe)
 import Foreign (Foreign)
-import Types.Compose (LintSetting, Mark, Profile, Target)
+import Types.Compose (LintSetting, Mark, Profile, Roll, Target)
 import Types.Core
+import Types.Work (Attribution, WorkDay)
 import Types.Wire (taggedRecord, taggedWith)
 import Yoga.JSON (class WriteForeign)
 
@@ -34,6 +35,11 @@ data Command
   | MarkSet { eventProfile :: Id ProfileT, eventTarget :: Id TargetT, eventItem :: ItemRef, eventMark :: Maybe Mark }
   | LintConfigured (Array LintSetting)
   | SourceUnlinked (Id EntryT)
+  | RollSaved Roll
+  | RollRemoved (Id EntryT)
+  | WorkDaySaved WorkDay
+  | WorkDaysAttributed { eventDays :: Array (Id WorkDayT), eventAttribution :: Attribution }
+  | WorkDayDeleted (Id WorkDayT)
 
 instance WriteForeign Command where
   writeImpl = case _ of
@@ -57,6 +63,11 @@ instance WriteForeign Command where
     MarkSet r -> taggedRecord "MarkSet" r
     LintConfigured settings -> taggedWith "LintConfigured" settings
     SourceUnlinked e -> taggedWith "SourceUnlinked" e
+    RollSaved r -> taggedWith "RollSaved" r
+    RollRemoved e -> taggedWith "RollRemoved" e
+    WorkDaySaved d -> taggedWith "WorkDaySaved" d
+    WorkDaysAttributed r -> taggedRecord "WorkDaysAttributed" r
+    WorkDayDeleted d -> taggedWith "WorkDayDeleted" d
 
 -- One row of the log as the history view shows it. The payload is shown as
 -- JSON and not interpreted.

@@ -1,7 +1,8 @@
 module Types.Api where
 
-import Types.Compose (LintSetting, Profile, Selection, Target, Template)
+import Types.Compose (LintSetting, Profile, Roll, Selection, Target, Template)
 import Types.Core
+import Types.Work (DayCount)
 
 type LinkInfo =
   { linkInfoEntry :: Id EntryT
@@ -27,6 +28,8 @@ type LibraryView =
   , viewTemplates :: Array Template
   , viewLinks :: Array LinkInfo
   , viewShareBase :: String
+  , viewRolls :: Array Roll
+  , viewDayCounts :: Array DayCount
   }
 
 type CommandResult = { resultPosition :: Int }

@@ -11,6 +11,7 @@ import Types.Core (ApplicationT, CandidateT, Id, SnapshotT, TokenT, unId)
 import Types.Events (Command, EventRecord)
 import Types.Import (Candidate, Decision, ImportRun, SourceSpec)
 import Types.Publish (Application, ApplicationCommand, Attachment, NewApplication, NotesUpdate, ShareToken, Snapshot, SnapshotSummary)
+import Types.Work (CalendarResult, CalendarUpload, WorkLogView)
 
 -- One function per backend route. Paths match the backend's API.EditorRoutes.
 
@@ -71,3 +72,12 @@ candidates = get "/api/imports/candidates"
 
 decide :: Id CandidateT -> Decision -> Aff (Either ApiError Candidate)
 decide candidate = post ("/api/imports/candidates/" <> unId candidate <> "/decision")
+
+workLog :: Aff (Either ApiError WorkLogView)
+workLog = get "/api/workdays"
+
+importCalendar :: CalendarUpload -> Aff (Either ApiError CalendarResult)
+importCalendar = post "/api/workdays/calendar"
+
+syncCalendar :: Aff (Either ApiError CalendarResult)
+syncCalendar = postEmpty "/api/workdays/calendar/sync"

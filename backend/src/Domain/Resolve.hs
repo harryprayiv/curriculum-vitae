@@ -6,6 +6,7 @@ module Domain.Resolve (
   selectText,
   fillPlaceholders,
   includedItems,
+  rollYears,
 ) where
 
 import qualified Data.Char as Char
@@ -15,6 +16,7 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (mapMaybe)
 import Data.Ord (Down (..), comparing)
+import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
 
@@ -151,14 +153,60 @@ resolveWith position lib profile target marks override recipient =
     , rdIdentity = libIdentity lib
     , rdRecipient = recipient
     , rdSections = map fst filled
-    , rdWarnings = concatMap snd resolved <> ineffective <> repeated <> concatMap snd filled
+    , rdWarnings = concatMap snd resolved <> rollWarnings <> ineffective <> repeated <> concatMap snd filled
     , rdLint = lint
     }
   where
     resolved = map resolveSection (orderSections override (profileSections profile))
 
     -- Step 7.
-    sections = filter (not . emptyBody . rsBody) (map fst resolved)
+    kept7 = filter (not . emptyBody . rsBody) (map fst resolved)
+
+    -- Step 7b. Rolls (D45), walked in document order. An entry that is in
+    -- the document in full, or already listed by an earlier roll, is not
+    -- listed again.
+    (sections, rollWarnings) =
+      let fullIds = Set.fromList [reId re | s <- kept7, EntriesBody es <- [rsBody s], re <- es]
+          (_, done) = List.mapAccumL rollSection fullIds kept7
+       in (map fst done, concatMap snd done)
+
+    rollSection claimed s = case rsBody s of
+      ParagraphsBody _ -> (claimed, (s, []))
+      EntriesBody es ->
+        let (claimed', done) = List.mapAccumL rollOne claimed es
+         in (claimed', (s {rsBody = EntriesBody (map fst done)}, concatMap snd done))
+
+    rollOne claimed re = case Map.lookup (reId re) (libRolls lib) of
+      Nothing -> (claimed, (re, []))
+      Just r ->
+        let usable e =
+              entryId e /= rollEntry r
+                && entryId e `notElem` rollExclusions r
+                && not (excluded (EntryRef (entryId e)))
+                && entryId e `Set.notMember` claimed
+            pins = [e | i <- rollPins r, Just e <- [Map.lookup i (libEntries lib)], usable e]
+            matched =
+              [ e
+              | e <- Map.elems (libEntries lib)
+              , entryKind e `elem` rollKinds r
+              , entryId e `notElem` rollPins r
+              , admits (rollQuery r) (entryTags e)
+              , dayCount (entryId e) >= rollMinDays r
+              , usable e
+              ]
+            key e =
+              ( Down (if rollOrder r == MostDaysFirst then dayCount (entryId e) else 0)
+              , Down (recency (entryDates e))
+              , entryTitle e
+              , entryId e
+              )
+            chosen = List.sortBy (comparing key) (pins <> take (max 0 (rollMax r - length pins)) (List.sortBy (comparing key) matched))
+            items = [RollItem (entryId e) (entryTitle e) (rollYears (entryDates e)) (dayCount (entryId e)) | e <- chosen]
+            warnings = [PinsExceedRollLimit (rollEntry r) (length pins) (rollMax r) | length pins > rollMax r]
+         in (Set.union claimed (Set.fromList (map entryId chosen)), (re {reRoll = items}, warnings))
+
+    days = daysWorked lib
+    dayCount e = Map.findWithDefault 0 e days
 
     -- Step 6b, applied to every text that survived trimming.
     filled = map fillSection sections
@@ -322,6 +370,7 @@ resolveWith position lib profile target marks override recipient =
                 , let (_, b) = rankedItem br
                 , Just text <- [selectText lib target (bulletText b)]
                 ]
+            , reRoll = []
             , reScore = rankedScore r
             , rePinned = rankedPinned r
             }
@@ -374,9 +423,23 @@ resolveWith position lib profile target marks override recipient =
     lintOne scope item text =
       lintText (libLint lib) scope item (resolvedRegister text) (resolvedText text)
 
+-- The years of a date range as a roll prints them: "2016", "2019-2020" and
+-- "2024-" with an en dash, empty when undated.
+rollYears :: DateRange -> Text
+rollYears = \case
+  Undated -> ""
+  Dated start Present -> year start <> "\x2013"
+  Dated start (Until finish)
+    | ymYear finish == ymYear start -> year start
+    | otherwise -> year start <> "\x2013" <> year finish
+  where
+    year = T.pack . show . ymYear
+
+-- An entry listed in a roll is in the document, so it counts as included.
 sectionItems :: ResolvedSection -> [ItemRef]
 sectionItems s = case rsBody s of
-  EntriesBody es -> concatMap (\re -> EntryRef (reId re) : map (BulletRef . rbId) (reBullets re)) es
+  EntriesBody es ->
+    concatMap (\re -> EntryRef (reId re) : map (BulletRef . rbId) (reBullets re) <> map (EntryRef . riEntry) (reRoll re)) es
   ParagraphsBody ps -> map (ParagraphRef . rpId) ps
 
 -- Every item that appears in a resolved document.

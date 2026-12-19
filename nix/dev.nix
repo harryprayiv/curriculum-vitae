@@ -6,8 +6,9 @@
 #   cv-frontend   compile the frontend and bundle it into frontend/dist
 #   cv-run        run the backend against the dev database, serving
 #                 frontend/dist on http://127.0.0.1:8080. A GitHub token in
-#                 .dev/github-token and a TMDb key in .dev/tmdb-key are
-#                 used when those files exist.
+#                 .dev/github-token, a TMDb key in .dev/tmdb-key and the
+#                 work calendar's published link in .dev/work-calendar-url
+#                 are used when those files exist.
 #   cv-test       run the backend tests
 { pkgs, name, psCommand }:
 
@@ -88,6 +89,12 @@ let
       fi
       if [ -s "$DEV/tmdb-key" ]; then
         export CV_TMDB_KEY_FILE="$DEV/tmdb-key"
+      fi
+      if [ -s "$DEV/work-calendar-url" ]; then
+        export CV_WORK_CALENDAR_URL_FILE="$DEV/work-calendar-url"
+        echo "Using the work calendar link in $DEV/work-calendar-url"
+      else
+        echo "No work calendar link in $DEV/work-calendar-url: calendar sync is off; .ics upload still works"
       fi
       cd "$ROOT/backend"
       exec cabal run ${name}

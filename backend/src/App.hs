@@ -5,6 +5,7 @@ module App (
 
 import Control.Concurrent.Async (concurrently_)
 import Control.Exception (bracket, throwIO)
+import Control.Monad (mfilter)
 import Data.Aeson (eitherDecodeFileStrict)
 import qualified Data.ByteString as BS
 import Data.String (fromString)
@@ -58,6 +59,7 @@ run = bracket newLog closeLog $ \logger -> do
   manager <- newTlsManager
   github <- traverse readSecret (configGithubTokenFile config)
   tmdb <- traverse readSecret (configTmdbKeyFile config)
+  calendar <- traverse readSecret (configCalendarUrlFile config)
   let env =
         AppEnv
           { envConfig = config
@@ -67,7 +69,7 @@ run = bracket newLog closeLog $ \logger -> do
           , envSecret = Secret secret
           , envTypst = TypstConfig (configTypst config) (configTemplateDir config) templates
           , envHttp = manager
-          , envSources = SourceSecrets github tmdb
+          , envSources = SourceSecrets github tmdb (mfilter (not . T.null) calendar)
           , envLog = logger
           }
       settings host port = Warp.setHost (fromString host) (Warp.setPort port Warp.defaultSettings)

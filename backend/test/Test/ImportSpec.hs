@@ -98,7 +98,7 @@ spec = do
       rawSourceId record `shouldBe` "42"
       rawKind record `shouldBe` Project
       importedTitle (rawFields record) `shouldBe` "chase"
-      importedDates (rawFields record) `shouldBe` Dated (YearMonth 2025 3) (Until (YearMonth 2026 10))
+      importedDates (rawFields record) `shouldBe` Dated (inMonth 2025 3) (Until (inMonth 2026 10))
       importedPriority (rawFields record) `shouldBe` Just 7
       importedBullets (rawFields record) `shouldBe` ["Written in Haskell (75%), Nix (25%)"]
       rawTags record `shouldBe` [(Lang, "haskell"), (Lang, "nix"), (Domain, "llm")]
@@ -113,5 +113,5 @@ spec = do
     it "maps a credit" $ do
       let record = mapCredit (Basics "tt9" "tvSeries" "A Show" (Just 2019) (Just 2021)) (Principal "tt9" "camera_department" Nothing)
       rawSourceId record `shouldBe` "tt9:camera_department"
-      importedDates (rawFields record) `shouldBe` Dated (YearMonth 2019 1) (Until (YearMonth 2021 1))
+      importedDates (rawFields record) `shouldBe` Dated (yearOnly 2019) (Until (yearOnly 2021))
       rawTags record `shouldBe` [(Role, "camera department"), (Industry, "television")]

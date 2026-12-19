@@ -63,6 +63,12 @@ in
       description = "Optional TMDb API key for the import adapter.";
     };
 
+    workCalendarUrlFile = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      description = "Optional file holding the published link of the work calendar, for calendar sync on the work log. Anyone with the link can read the calendar, so keep the file out of the Nix store.";
+    };
+
     editor = {
       host = mkOption {
         type = types.str;
@@ -137,7 +143,8 @@ in
         CV_STATIC_DIR = toString cfg.frontend;
       }
       // lib.optionalAttrs (cfg.githubTokenFile != null) { CV_GITHUB_TOKEN_FILE = toString cfg.githubTokenFile; }
-      // lib.optionalAttrs (cfg.tmdbKeyFile != null) { CV_TMDB_KEY_FILE = toString cfg.tmdbKeyFile; };
+      // lib.optionalAttrs (cfg.tmdbKeyFile != null) { CV_TMDB_KEY_FILE = toString cfg.tmdbKeyFile; }
+      // lib.optionalAttrs (cfg.workCalendarUrlFile != null) { CV_WORK_CALENDAR_URL_FILE = toString cfg.workCalendarUrlFile; };
       serviceConfig = {
         ExecStart = "${cfg.package}/bin/curriculum-vitae";
         User = "curriculum-vitae";

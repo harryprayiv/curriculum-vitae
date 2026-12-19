@@ -28,6 +28,7 @@ library
         API.ShareRoutes
         API.MediaTypes
         Adapter.GitHub
+        Adapter.ICal
         Adapter.Imdb
         Adapter.ImdbPaste
         Adapter.Tmdb
@@ -47,6 +48,7 @@ library
         Domain.Query
         Domain.Resolve
         Domain.Token
+        Domain.WorkMatch
         Effect.ApplicationStore
         Effect.Clock
         Effect.GenUUID
@@ -63,6 +65,7 @@ library
         Server.Env
         Server.ShareServer
         Service.TrackApplications
+        Service.RecordWorkDays
         Service.Error
         Service.RunImports
         Service.Publishing
@@ -75,6 +78,7 @@ library
         Types.Import
         Types.Json
         Types.Publish
+        Types.Work
     build-depends:
         base >=4.17 && <5
       , aeson
@@ -129,14 +133,17 @@ test-suite curriculum-vitae-tests
     other-modules:
         Fixture
         Test.DecideSpec
+        Test.ICalSpec
         Test.ImdbPasteFixture
         Test.ImdbPasteSpec
         Test.ImportSpec
         Test.MachineSpec
         Test.QuerySpec
         Test.ResolveSpec
+        Test.RollSpec
         Test.TokenSpec
         Test.WireSpec
+        Test.WorkLogSpec
     ghc-options: -threaded
     build-depends:
         base

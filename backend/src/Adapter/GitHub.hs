@@ -225,5 +225,5 @@ mapRepository repo languages = either (Left . T.pack) Right (parseEither parser 
 -- The year and month of an ISO 8601 timestamp such as 2021-03-04T05:06:07Z.
 yearMonth :: Text -> Maybe YearMonth
 yearMonth t = case T.splitOn "-" (T.take 7 t) of
-  [y, m] -> YearMonth <$> readMaybe (T.unpack y) <*> readMaybe (T.unpack m)
+  [y, m] -> inMonth <$> readMaybe (T.unpack y) <*> readMaybe (T.unpack m)
   _ -> Nothing

@@ -18,6 +18,7 @@ import Types.Core
 import Types.Id (Id (..))
 import Types.Import (SourceLink (..))
 import Types.Json (RawJson)
+import Types.Work (Attribution, WorkDay (..))
 
 -- Everything that can change the library. A command is a proposed event:
 -- the client sends one of these, Domain.Decide accepts or refuses it against
@@ -48,6 +49,11 @@ data DomainEvent
   | LintConfigured [LintSetting]
   | SourceLinked SourceLink
   | SourceUnlinked (Id Entry)
+  | RollSaved Roll
+  | RollRemoved (Id Entry)
+  | WorkDaySaved WorkDay
+  | WorkDaysAttributed {eventDays :: [Id WorkDay], eventAttribution :: Attribution}
+  | WorkDayDeleted (Id WorkDay)
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
@@ -77,6 +83,11 @@ eventMeta = \case
   LintConfigured _ -> ("lint.configured", UUID.nil)
   SourceLinked l -> ("source.linked", unId (linkEntry l))
   SourceUnlinked e -> ("source.unlinked", unId e)
+  RollSaved r -> ("roll.saved", unId (rollEntry r))
+  RollRemoved e -> ("roll.removed", unId e)
+  WorkDaySaved d -> ("workday.saved", unId (workDayId d))
+  WorkDaysAttributed {} -> ("workdays.attributed", UUID.nil)
+  WorkDayDeleted d -> ("workday.deleted", unId d)
 
 -- One row of the log as the history view shows it.
 data EventRecord = EventRecord

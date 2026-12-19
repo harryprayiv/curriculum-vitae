@@ -18,7 +18,7 @@ import Effect (Effect)
 import Types.Compose (Mark(..), ResolvedDocument, ResolvedEntry, SectionBody(..), Template)
 import Types.Core (DocumentKind(..), ItemRef(..))
 import UI.Field (smallButton)
-import Utils.Format (formatDates, formatDay)
+import Utils.Format (formatDates, formatDay, rollLine)
 
 -- What the composer lets the user do to an item shown in the preview.
 type MarkControls = { set :: ItemRef -> Maybe Mark -> Effect Unit }
@@ -85,13 +85,15 @@ preview templates controls document =
           <> maybe [] (\u -> [ D.div [ DA.klass_ "where" ] [ text_ u ] ]) e.reUrl
           <> maybe [] (\d -> [ D.p_ [ text_ d.resolvedText ] ]) e.reDescription
           <>
-            if null e.reBullets then []
-            else
-              [ D.ul_
-                  ( e.reBullets <#> \b ->
-                      D.li_ [ text_ b.rbText.resolvedText, tools (BulletRef b.rbId) b.rbPinned b.rbScore ]
-                  )
-              ]
+            ( if null e.reBullets then []
+              else
+                [ D.ul_
+                    ( e.reBullets <#> \b ->
+                        D.li_ [ text_ b.rbText.resolvedText, tools (BulletRef b.rbId) b.rbPinned b.rbScore ]
+                    )
+                ]
+            )
+          <> (if null e.reRoll then [] else [ D.p [ DA.klass_ "roll" ] [ text_ (rollLine e.reRoll) ] ])
       )
 
   -- Score and pin or exclude buttons. They are part of the composer, not of

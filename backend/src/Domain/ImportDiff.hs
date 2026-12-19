@@ -42,7 +42,7 @@ datesText = \case
     Present -> "present"
     Until finish -> month finish
   where
-    month ym = T.pack (show (ymYear ym)) <> "-" <> T.justifyRight 2 '0' (T.pack (show (ymMonth ym)))
+    month ym = T.pack (show (ymYear ym)) <> maybe "" (\m -> "-" <> T.justifyRight 2 '0' (T.pack (show m))) (ymMonth ym)
 
 -- The Entry's present values in the shape an adapter produces, so they can
 -- be compared field by field. Bullets are not compared.

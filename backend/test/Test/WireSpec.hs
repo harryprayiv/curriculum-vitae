@@ -2,7 +2,7 @@ module Test.WireSpec (spec) where
 
 import Data.Aeson (FromJSON, ToJSON, Value, decode, encode, toJSON)
 import qualified Data.ByteString.Lazy as LBS
-import Data.Time (fromGregorian)
+import Data.Time (LocalTime (..), TimeOfDay (..), fromGregorian)
 import Test.Hspec
 
 import Fixture
@@ -11,6 +11,7 @@ import Types.Core
 import Types.Events
 import Types.Import
 import Types.Publish
+import Types.Work
 
 -- The JSON the frontend's hand-written codecs are written against. If one
 -- of these changes, frontend/src/Types must change with it.
@@ -25,8 +26,9 @@ spec = do
     EntryRef (uid 1) `is` "{\"tag\":\"EntryRef\",\"contents\":\"00000000-0000-0000-0000-000000000001\"}"
   it "date ranges" $ do
     Undated `is` "{\"tag\":\"Undated\"}"
-    Dated (YearMonth 2020 3) Present `is` "{\"tag\":\"Dated\",\"rangeStart\":{\"ymYear\":2020,\"ymMonth\":3},\"rangeEnd\":{\"tag\":\"Present\"}}"
-    Dated (YearMonth 2020 3) (Until (YearMonth 2021 4))
+    Dated (yearOnly 2014) Present `is` "{\"tag\":\"Dated\",\"rangeStart\":{\"ymYear\":2014,\"ymMonth\":null},\"rangeEnd\":{\"tag\":\"Present\"}}"
+    Dated (inMonth 2020 3) Present `is` "{\"tag\":\"Dated\",\"rangeStart\":{\"ymYear\":2020,\"ymMonth\":3},\"rangeEnd\":{\"tag\":\"Present\"}}"
+    Dated (inMonth 2020 3) (Until (inMonth 2021 4))
       `is` "{\"tag\":\"Dated\",\"rangeStart\":{\"ymYear\":2020,\"ymMonth\":3},\"rangeEnd\":{\"tag\":\"Until\",\"contents\":{\"ymYear\":2021,\"ymMonth\":4}}}"
   it "enumerations are constructor names" $ do
     Employment `is` "\"Employment\""
@@ -67,3 +69,30 @@ spec = do
   it "resolve warnings" $
     PinsExceedEntryLimit (uid 5) 3 2
       `is` "{\"tag\":\"PinsExceedEntryLimit\",\"warnSection\":\"00000000-0000-0000-0000-000000000005\",\"warnPinned\":3,\"warnLimit\":2}"
+  it "months stored before year-only dates still read" $ do
+    decode "{\"ymYear\":2014,\"ymMonth\":1}" `shouldBe` Just (inMonth 2014 1)
+    decode "{\"ymYear\":2014}" `shouldBe` Just (yearOnly 2014)
+  it "attributions" $ do
+    Unassigned `is` "{\"tag\":\"Unassigned\"}"
+    NotWork `is` "{\"tag\":\"NotWork\"}"
+    CountsToward (uid 4) `is` "{\"tag\":\"CountsToward\",\"contents\":\"00000000-0000-0000-0000-000000000004\"}"
+  it "work days" $
+    WorkDay
+      { workDayId = uid 5
+      , workDate = fromGregorian 2024 6 14
+      , workCall = Just (TimeOfDay 18 0 0)
+      , workWrap = Just (LocalTime (fromGregorian 2024 6 15) (TimeOfDay 6 0 0))
+      , workProduction = Just "KCFH"
+      , workLocation = Nothing
+      , workTitle = "KCFH Call Time"
+      , workNote = ""
+      , workCalendarUid = Just "A-4"
+      , workAttribution = Unassigned
+      }
+      `is` "{\"workDayId\":\"00000000-0000-0000-0000-000000000005\",\"workDate\":\"2024-06-14\",\"workCall\":\"18:00:00\",\"workWrap\":\"2024-06-15T06:00:00\",\"workProduction\":\"KCFH\",\"workLocation\":null,\"workTitle\":\"KCFH Call Time\",\"workNote\":\"\",\"workCalendarUid\":\"A-4\",\"workAttribution\":{\"tag\":\"Unassigned\"}}"
+  it "rolls" $
+    Roll (uid 20) [Credit] QTrue MostDaysFirst 12 2 [uid 21] []
+      `is` "{\"rollEntry\":\"00000000-0000-0000-0000-000000000014\",\"rollKinds\":[\"Credit\"],\"rollQuery\":{\"tag\":\"QTrue\"},\"rollOrder\":\"MostDaysFirst\",\"rollMax\":12,\"rollMinDays\":2,\"rollPins\":[\"00000000-0000-0000-0000-000000000015\"],\"rollExclusions\":[]}"
+  it "attributing days" $
+    WorkDaysAttributed [uid 5] NotWork
+      `is` "{\"tag\":\"WorkDaysAttributed\",\"eventDays\":[\"00000000-0000-0000-0000-000000000005\"],\"eventAttribution\":{\"tag\":\"NotWork\"}}"

@@ -65,6 +65,7 @@ with ps-pkgs; [
   tuples
   web-dom
   web-events
+  web-file
   web-html
   yoga-json
 ] ++ [

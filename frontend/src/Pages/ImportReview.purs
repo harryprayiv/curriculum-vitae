@@ -3,7 +3,11 @@ module Pages.ImportReview (page) where
 import Prelude
 
 import API.Editor as Api
-import Data.Array (delete, elem, filter, find, mapMaybe, null, snoc, sortWith)
+import API.Request as Request
+import Data.Array as Data.Array
+import Data.Tuple (Tuple(..))
+import Data.Array (delete, elem, filter, find, length, mapMaybe, null, snoc, sortWith)
+import Data.Either (Either(..))
 import Data.Foldable (for_)
 import Data.Int as Int
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
@@ -14,6 +18,8 @@ import Deku.DOM as D
 import Deku.DOM.Attributes as DA
 import Deku.Hooks ((<#~>))
 import Effect (Effect)
+import Effect.Aff (launchAff_)
+import Effect.Class (liftEffect)
 import Effect.Ref as Ref
 import Foreign.Object as Object
 import Store (Notice(..), Store, ask)
@@ -139,6 +145,38 @@ page store = do
                 )
           )
 
+    -- Linked candidates whose diff holds source changes and no conflict.
+    -- Applying their source changes takes nothing the user edited.
+    sourceOnly :: Array Candidate -> Array { candidate :: Candidate, fields :: Array ImportField }
+    sourceOnly = mapMaybe \c -> case c.candidateMatch of
+      LinkedItem linked
+        | not (elem Conflict (_.diffState <$> linked.matchDiff))
+        , changed <- _.diffField <$> filter (\d -> d.diffState == SourceChanged) linked.matchDiff
+        , not (null changed) -> Just { candidate: c, fields: changed }
+      _ -> Nothing
+
+    -- One decision at a time, in list order. A refusal stops the run and
+    -- is shown; the decisions before it stand.
+    applyAll :: Array { candidate :: Candidate, fields :: Array ImportField } -> Effect Unit
+    applyAll pending = launchAff_ do
+      let
+        go done = case _ of
+          [] -> pure (Right done)
+          more -> case Data.Array.uncons more of
+            Nothing -> pure (Right done)
+            Just { head: p, tail } -> do
+              result <- Api.decide p.candidate.candidateId (ApplyDiff { applyFields: p.fields })
+              case result of
+                Left err -> pure (Left (Tuple done err))
+                Right _ -> go (done + 1) tail
+      outcome <- go 0 pending
+      liftEffect do
+        case outcome of
+          Right n -> store.say (Good ("Applied the source changes of " <> show n <> " candidates."))
+          Left (Tuple n err) -> store.say (Bad ("Applied " <> show n <> ", then: " <> Request.describe err))
+        store.refresh
+        reload
+
     card :: LibraryView -> Candidate -> Nut
     card library c =
       Shell.card
@@ -257,5 +295,20 @@ page store = do
         Nothing -> Shell.muted "Loading."
         Just library ->
           if null state.candidates then Shell.muted "Nothing is staged for review."
-          else D.div_ (state.candidates <#> card library)
+          else
+            let
+              bulk = sourceOnly state.candidates
+            in
+              D.div_
+                ( ( if null bulk then []
+                    else
+                      [ Shell.row
+                          [ button
+                              ("Apply the source changes of " <> show (length bulk) <> " linked candidates with no conflict")
+                              (applyAll bulk)
+                          ]
+                      ]
+                  )
+                    <> (state.candidates <#> card library)
+                )
     ]

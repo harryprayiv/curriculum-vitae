@@ -8,6 +8,8 @@ module Domain.Library (
   tagUses,
   itemTags,
   allItemRefs,
+  daysWorked,
+  dayCounts,
 ) where
 
 import qualified Data.List as List
@@ -19,6 +21,7 @@ import Types.Core
 import Types.Events
 import Types.Id (Id)
 import Types.Import (SourceLink (..))
+import Types.Work (Attribution (..), DayCount (..), WorkDay (..))
 
 -- The current state projection: the fold of every event in the log, in
 -- order. It is held in memory and rebuilt by replay at startup. The log in
@@ -35,6 +38,8 @@ data Library = Library
   , libMarks :: Map (Id Profile, Id Target) (Map ItemRef Mark)
   , libLint :: [LintSetting]
   , libLinks :: Map (Id Entry) SourceLink
+  , libRolls :: Map (Id Entry) Roll
+  , libWorkDays :: Map (Id WorkDay) WorkDay
   }
   deriving stock (Eq, Show)
 
@@ -52,6 +57,8 @@ emptyLibrary =
     , libMarks = Map.empty
     , libLint = []
     , libLinks = Map.empty
+    , libRolls = Map.empty
+    , libWorkDays = Map.empty
     }
 
 defaultRegister :: Library -> Maybe Register
@@ -72,8 +79,23 @@ allItemRefs lib =
     <> map BulletRef (Map.keys (libBullets lib))
     <> map ParagraphRef (Map.keys (libParagraphs lib))
 
--- Every place a tag is referenced: items, Target weights and section
--- queries. A tag with any use cannot be deleted, only merged.
+-- The number of distinct dates that count toward each entry. An entry with
+-- no such day is absent.
+daysWorked :: Library -> Map (Id Entry) Int
+daysWorked lib =
+  Map.map (length . List.nub) $
+    Map.fromListWith
+      (<>)
+      [ (e, [workDate d])
+      | d <- Map.elems (libWorkDays lib)
+      , CountsToward e <- [workAttribution d]
+      ]
+
+dayCounts :: Library -> [DayCount]
+dayCounts = map (uncurry DayCount) . Map.toList . daysWorked
+
+-- Every place a tag is referenced: items, Target weights, section queries
+-- and roll queries. A tag with any use cannot be deleted, only merged.
 tagUses :: Id Tag -> Library -> Int
 tagUses t lib =
   length (filter (elem t . itemTags lib) (allItemRefs lib))
@@ -84,6 +106,7 @@ tagUses t lib =
       , s <- profileSections p
       , queryMentions t (sectionQuery s)
       ]
+    + length (filter (queryMentions t . rollQuery) (Map.elems (libRolls lib)))
 
 queryMentions :: Id Tag -> Query -> Bool
 queryMentions t = \case
@@ -114,11 +137,17 @@ apply event lib = case event of
   EntryDeleted e ->
     let bullets = maybe [] entryBullets (Map.lookup e (libEntries lib))
         gone = EntryRef e : map BulletRef bullets
+        forget r = r {rollPins = filter (/= e) (rollPins r), rollExclusions = filter (/= e) (rollExclusions r)}
+        release d
+          | workAttribution d == CountsToward e = d {workAttribution = Unassigned}
+          | otherwise = d
      in dropMarks gone $
           lib
             { libEntries = Map.delete e (libEntries lib)
             , libBullets = List.foldl' (flip Map.delete) (libBullets lib) bullets
             , libLinks = Map.delete e (libLinks lib)
+            , libRolls = Map.map forget (Map.delete e (libRolls lib))
+            , libWorkDays = Map.map release (libWorkDays lib)
             }
   BulletSaved b ->
     let isNew = Map.notMember (bulletId b) (libBullets lib)
@@ -166,6 +195,12 @@ apply event lib = case event of
   LintConfigured settings -> lib {libLint = settings}
   SourceLinked l -> lib {libLinks = Map.insert (linkEntry l) l (libLinks lib)}
   SourceUnlinked e -> lib {libLinks = Map.delete e (libLinks lib)}
+  RollSaved r -> lib {libRolls = Map.insert (rollEntry r) r (libRolls lib)}
+  RollRemoved e -> lib {libRolls = Map.delete e (libRolls lib)}
+  WorkDaySaved d -> lib {libWorkDays = Map.insert (workDayId d) d (libWorkDays lib)}
+  WorkDaysAttributed {eventDays = days, eventAttribution = a} ->
+    lib {libWorkDays = List.foldl' (\m d -> Map.adjust (\w -> w {workAttribution = a}) d m) (libWorkDays lib) days}
+  WorkDayDeleted d -> lib {libWorkDays = Map.delete d (libWorkDays lib)}
 
 dropMarks :: [ItemRef] -> Library -> Library
 dropMarks gone lib =
@@ -187,6 +222,7 @@ mergeTag from into lib =
     , libParagraphs = Map.map (\p -> p {paragraphTags = swapTags (paragraphTags p)}) (libParagraphs lib)
     , libTargets = Map.map (\t -> t {targetWeights = swapWeights (targetWeights t)}) (libTargets lib)
     , libProfiles = Map.map (\p -> p {profileSections = map swapSection (profileSections p)}) (libProfiles lib)
+    , libRolls = Map.map (\r -> r {rollQuery = swapQuery (rollQuery r)}) (libRolls lib)
     }
   where
     swapTags tags = List.nub (map (\t -> if t == from then into else t) tags)

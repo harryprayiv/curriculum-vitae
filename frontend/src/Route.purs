@@ -26,6 +26,7 @@ data Route
   | Snapshots
   | Applications
   | Import
+  | WorkLog
   | Coverage
   | Settings
 
@@ -43,6 +44,7 @@ route = root $ G.sum
   , "Snapshots": "snapshots" / G.noArgs
   , "Applications": "applications" / G.noArgs
   , "Import": "import" / G.noArgs
+  , "WorkLog": "worklog" / G.noArgs
   , "Coverage": "coverage" / G.noArgs
   , "Settings": "settings" / G.noArgs
   }
@@ -58,6 +60,7 @@ links =
   , { to: Snapshots, href: "#/snapshots", label: "Snapshots" }
   , { to: Applications, href: "#/applications", label: "Applications" }
   , { to: Import, href: "#/import", label: "Import" }
+  , { to: WorkLog, href: "#/worklog", label: "Work log" }
   , { to: Coverage, href: "#/coverage", label: "Coverage" }
   , { to: Settings, href: "#/settings", label: "Settings" }
   ]

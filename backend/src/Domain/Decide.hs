@@ -19,6 +19,8 @@ import Types.Core
 import Types.Events
 import Types.Id (Id)
 import Types.Import (SourceLink (..))
+import Types.Work (Attribution (..), WorkDay (..))
+import Data.Time (LocalTime (..))
 
 -- One reason a command was refused, in words for the user.
 newtype Refusal = Refusal Text
@@ -135,7 +137,15 @@ decide templates lib = \case
               "Saving an entry may reorder its bullets but cannot add or remove them."
           ]
   EntryDeleted e ->
-    check (Map.member e (libEntries lib)) "The entry does not exist."
+    let counted = Map.findWithDefault 0 e (daysWorked lib)
+     in concat
+          [ check (Map.member e (libEntries lib)) "The entry does not exist."
+          , check
+              (counted == 0)
+              ( T.pack (show counted)
+                  <> " work days count toward this entry. Move them to another entry or mark them unassigned first."
+              )
+          ]
   BulletSaved b ->
     concat
       [ check (Map.member (bulletEntry b) (libEntries lib)) "The bullet's entry does not exist."
@@ -222,7 +232,58 @@ decide templates lib = \case
       ]
   SourceUnlinked e ->
     check (Map.member e (libLinks lib)) "The entry has no source link."
+  RollSaved r ->
+    let listed = rollPins r <> rollExclusions r
+     in concat
+          [ check (Map.member (rollEntry r) (libEntries lib)) "The entry does not exist."
+          , check (not (null (rollKinds r))) "A roll must list at least one entry kind."
+          , check (distinct (rollKinds r)) "A roll lists an entry kind twice."
+          , check (rollMax r >= 1) "A roll must allow at least one entry."
+          , check (rollMinDays r >= 0) "The minimum number of days cannot be negative."
+          , check (all (`Map.member` libTags lib) (queryTags (rollQuery r))) "A roll query names a tag that does not exist."
+          , check (all (`Map.member` libEntries lib) listed) "A roll pins or excludes an entry that does not exist."
+          , check (rollEntry r `notElem` listed) "A roll cannot pin or exclude its own entry."
+          , check (distinct listed) "A roll pins or excludes an entry twice, or both pins and excludes it."
+          ]
+  RollRemoved e ->
+    check (Map.member e (libRolls lib)) "The entry has no roll."
+  WorkDaySaved d ->
+    concat
+      [ check (filled (workTitle d)) "A work day needs a title."
+      , optionalText "production" (workProduction d)
+      , optionalText "location" (workLocation d)
+      , attributionChecks (workAttribution d)
+      , case (workCall d, workWrap d) of
+          (Nothing, Just _) -> refuse "A wrap time needs a call time."
+          (Just call, Just wrap) ->
+            check (wrap > LocalTime (workDate d) call) "The wrap must come after the call."
+          _ -> []
+      , check
+          ( case workCalendarUid d of
+              Nothing -> True
+              Just uid ->
+                not
+                  ( any
+                      (\o -> workDayId o /= workDayId d && workCalendarUid o == Just uid)
+                      (Map.elems (libWorkDays lib))
+                  )
+          )
+          "Another work day already comes from this calendar event."
+      ]
+  WorkDaysAttributed {eventDays = days, eventAttribution = a} ->
+    concat
+      [ check (not (null days)) "Choose at least one work day."
+      , check (distinct days) "A work day is listed twice."
+      , check (all (`Map.member` libWorkDays lib) days) "A work day does not exist."
+      , attributionChecks a
+      ]
+  WorkDayDeleted d ->
+    check (Map.member d (libWorkDays lib)) "The work day does not exist."
   where
+    attributionChecks = \case
+      CountsToward e -> check (Map.member e (libEntries lib)) "The entry the work counts toward does not exist."
+      _ -> []
+
     tagValueChecks self namespace value =
       concat
         [ check (trimmed value) "A tag needs a value with no surrounding spaces."
@@ -267,11 +328,11 @@ decide templates lib = \case
               Present -> []
               Until finish ->
                 monthCheck finish
-                  <> check (finish >= start) "The end of a date range must not come before its start."
+                  <> check (finish `notBefore` start) "The end of a date range must not come before its start."
           ]
 
     monthCheck ym =
-      check (ymMonth ym >= 1 && ymMonth ym <= 12 && ymYear ym >= 1900 && ymYear ym <= 2200) "A date needs a month from 1 to 12 and a plausible year."
+      check (maybe True (\m -> m >= 1 && m <= 12) (ymMonth ym) && ymYear ym >= 1900 && ymYear ym <= 2200) "A date needs a plausible year and, when it has a month, a month from 1 to 12."
 
     sectionChecks document s =
       concat

@@ -20,6 +20,7 @@ import Pages.Profiles as Profiles
 import Pages.Settings as Settings
 import Pages.Snapshots as Snapshots
 import Pages.Targets as Targets
+import Pages.WorkLog as WorkLog
 import Pages.Vocabulary as Vocabulary
 import Route (Route(..), nav, route)
 import Routing.Duplex (parse)
@@ -57,6 +58,7 @@ main = do
       Snapshots -> Snapshots.page store
       Applications -> Applications.page store
       Import -> Import.page store
+      WorkLog -> WorkLog.page store
       Coverage -> Coverage.page store
       Settings -> Settings.page store
 

@@ -86,8 +86,8 @@ present t = if t == "\\N" || T.null t then Nothing else Just t
 --   kind          Credit
 --   title         primaryTitle
 --   url           the IMDb page of the title
---   dates         January of startYear until January of endYear, or of
---                 startYear when there is no endYear; undated when the
+--   dates         startYear until endYear, or until startYear when there
+--                 is no endYear, as year-only dates (D44); undated when the
 --                 dataset has no startYear. The datasets carry years only.
 --   description   job when present, otherwise the category
 --   tags          role:<category>, industry:television for series and
@@ -106,7 +106,7 @@ mapCredit b p =
           , importedDates = case basicsStart b of
               Nothing -> Undated
               Just start ->
-                Dated (YearMonth start 1) (Until (YearMonth (max start (maybe start id (basicsEnd b))) 1))
+                Dated (yearOnly start) (Until (yearOnly (max start (maybe start id (basicsEnd b)))))
           , importedPriority = Nothing
           , importedDescription = maybe category id (principalJob p)
           , importedBullets = []

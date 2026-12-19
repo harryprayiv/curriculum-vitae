@@ -5,7 +5,8 @@ import Prelude
 import API.Editor as Api
 import Data.Array (deleteAt, elem, filter, find, index, insertAt, length, mapMaybe, mapWithIndex, null, snoc, sortWith, updateAt)
 import Data.Foldable (for_)
-import Data.Maybe (Maybe(..), fromMaybe, isJust)
+import Data.Array as Array
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (Pattern(..), contains, toLower)
 import Data.Tuple (Tuple(..))
 import Data.Tuple.Nested ((/\))
@@ -19,12 +20,13 @@ import Deku.Hooks (cycle, useHot, (<#~>))
 import Effect (Effect)
 import Store (Notice(..), Store, ask)
 import Types.Api (LibraryView)
-import Types.Compose (LintWarning)
-import Types.Core (Bullet, BulletT, DateRange(..), Entry, Id, ItemRef(..), RangeEnd(..), entryKindName, entryKinds, unId)
+import Types.Compose (LintWarning, Query(..), Roll, RollOrder(..))
+import Types.Core (Bullet, BulletT, DateRange(..), Entry, EntryKind(..), EntryT, Id(..), ItemRef(..), RangeEnd(..), entryKindName, entryKinds, unId)
 import Types.Events (Command(..))
 import Types.RemoteData (RemoteData(..))
 import UI.Field (button, checkField, dangerButton, intField, selectField, smallButton, textField)
 import UI.Shell as Shell
+import UI.QueryEditor (queryEditor)
 import UI.Tags (tagPicker)
 import UI.Variants (variantsEditor)
 import Utils.Format (formatDates, monthText, parseMonth)
@@ -32,8 +34,9 @@ import Utils.Hot (Slot, newHot, part, whole)
 import Utils.UUID (newId)
 import Yoga.JSON (writeJSON)
 
--- The entry being edited, with its bullets. Month boxes hold text so a
--- half-typed month is not an error until Save.
+-- The entry being edited, with its bullets. Date boxes hold text so a
+-- half-typed date is not an error until Save. A date is YYYY-MM, or YYYY
+-- when only the year is known.
 type Draft =
   { entry :: Entry
   , bullets :: Array Bullet
@@ -43,11 +46,15 @@ type Draft =
   , start :: String
   , finish :: String
   , ongoing :: Boolean
+  , roll :: Maybe Roll
+  , hadRoll :: Boolean
   }
 
 draftOf :: LibraryView -> Entry -> Boolean -> Draft
 draftOf library entry isNew =
-  { entry
+  { roll: existingRoll
+  , hadRoll: isJust existingRoll
+  , entry
   , bullets: mapMaybe (\b -> find (\x -> x.bulletId == b) library.viewBullets) entry.entryBullets
   , removed: []
   , isNew
@@ -61,6 +68,21 @@ draftOf library entry isNew =
   , ongoing: case entry.entryDates of
       Dated _ Present -> true
       _ -> false
+  }
+  where
+  existingRoll = find (\r -> r.rollEntry == entry.entryId) library.viewRolls
+
+-- A new roll lists every credit, newest first, twelve at most.
+newRoll :: Id EntryT -> Roll
+newRoll entryId =
+  { rollEntry: entryId
+  , rollKinds: [ Credit ]
+  , rollQuery: QTrue
+  , rollOrder: NewestFirst
+  , rollMax: 12
+  , rollMinDays: 0
+  , rollPins: []
+  , rollExclusions: []
   }
 
 datesOf :: Draft -> Maybe DateRange
@@ -81,6 +103,9 @@ commandsFor draft dates =
     <> (BulletDeleted <$> draft.removed)
     <> (BulletSaved <$> draft.bullets)
     <> [ EntrySaved entry { entryBullets = _.bulletId <$> draft.bullets } ]
+    <> case draft.roll of
+      Just r -> [ RollSaved r ]
+      Nothing -> if draft.hadRoll then [ RollRemoved draft.entry.entryId ] else []
   where
   entry = draft.entry { entryDates = dates }
 
@@ -119,7 +144,7 @@ page store = do
     save draft = do
       current <- draft.read
       case datesOf current of
-        Nothing -> store.say (Bad "Dates need a start month as YYYY-MM, and an end month unless the entry is ongoing.")
+        Nothing -> store.say (Bad "Dates need a start as YYYY-MM or YYYY, and an end the same way unless the entry is ongoing.")
         Just dates -> store.send (commandsFor current dates) (close *> refreshLint)
 
     -- The editor shows the registers as they were when it was opened. It is
@@ -157,12 +182,12 @@ page store = do
                   <>
                     if not current.dated then []
                     else
-                      [ textField "Start (YYYY-MM)" current.start (\t -> all.quiet (_ { start = t }))
+                      [ textField "Start (YYYY-MM or YYYY)" current.start (\t -> all.quiet (_ { start = t }))
                       , checkField "Ongoing" current.ongoing (\b -> all.loud (_ { ongoing = b }))
                       ]
                         <>
                           if current.ongoing then []
-                          else [ textField "End (YYYY-MM)" current.finish (\t -> all.quiet (_ { finish = t })) ]
+                          else [ textField "End (YYYY-MM or YYYY)" current.finish (\t -> all.quiet (_ { finish = t })) ]
               )
           , D.h3_ [ text_ "Tags" ]
           , tagPicker store (field _.entryTags (\t e -> e { entryTags = t }))
@@ -171,6 +196,8 @@ page store = do
           , D.h3_ [ text_ "Bullets" ]
           , D.div_ (mapWithIndex (bulletEditor library all current) current.bullets)
           , button "Add bullet" (addBullet all)
+          , D.h3_ [ text_ "Entries listed under this one" ]
+          , rollEditor library all current
           , lint.poll <#~> \warnings -> lintList current warnings
           , Shell.row
               ( [ button "Save" (save draft), button "Cancel" close ]
@@ -230,6 +257,77 @@ page store = do
               ]
           ]
 
+    -- A roll prints other entries under this one, as the credits behind a
+    -- job. Which entries it lists in a document is decided when the
+    -- document is resolved; the composer preview shows the result.
+    rollEditor library all current =
+      let
+        roll :: Slot Roll
+        roll = part all (\d -> fromMaybe (newRoll d.entry.entryId) d.roll) (\r d -> d { roll = Just r })
+        titleOf e = maybe "a deleted entry" _.entryTitle (find (\x -> x.entryId == e) library.viewEntries)
+        others =
+          sortWith _.label
+            ( filter (\e -> e.entryId /= current.entry.entryId) library.viewEntries <#> \e ->
+                { value: unId e.entryId, label: e.entryTitle <> " (" <> entryKindName e.entryKind <> ")" }
+            )
+        listed label ids remove =
+          D.div_
+            ( [ Shell.muted label ]
+                <> (ids <#> \e -> Shell.row [ text_ (titleOf e), smallButton "Remove" (remove e) ])
+            )
+      in
+        case current.roll of
+          Nothing ->
+            D.div_
+              [ Shell.muted "Use this for a job whose credits should be listed under it in one compact line."
+              , smallButton "List entries under this one" (all.loud (\d -> d { roll = Just (newRoll d.entry.entryId) }))
+              ]
+          Just r ->
+            D.div [ DA.klass_ "roll-editor" ]
+              [ Shell.row
+                  ( [ Shell.muted "Kinds:" ]
+                      <>
+                        ( entryKinds <#> \k ->
+                            checkField (entryKindName k) (elem k r.rollKinds)
+                              ( \on -> roll.loud \x ->
+                                  x { rollKinds = if on then Array.nub (Array.snoc x.rollKinds k) else filter (_ /= k) x.rollKinds }
+                              )
+                        )
+                  )
+              , Shell.muted "List the entries whose tags match:"
+              , queryEditor library.viewTags (part roll _.rollQuery (\q x -> x { rollQuery = q }))
+              , Shell.row
+                  [ selectField "Order"
+                      [ { value: "newest", label: "newest first" }, { value: "days", label: "most days worked first" } ]
+                      (if r.rollOrder == MostDaysFirst then "days" else "newest")
+                      (\v -> roll.quiet (_ { rollOrder = if v == "days" then MostDaysFirst else NewestFirst }))
+                  , intField "At most" (Just r.rollMax) (\n -> roll.quiet (_ { rollMax = fromMaybe 0 n }))
+                  , intField "Fewest days worked" (Just r.rollMinDays) (\n -> roll.quiet (_ { rollMinDays = fromMaybe 0 n }))
+                  ]
+              , listed "Always listed:" r.rollPins (\e -> roll.loud \x -> x { rollPins = filter (_ /= e) x.rollPins })
+              , selectField "Always list"
+                  ([ { value: "", label: "choose an entry" } ] <> others)
+                  ""
+                  ( \v -> when (v /= "") $ roll.loud \x ->
+                      x
+                        { rollPins = Array.nub (Array.snoc x.rollPins (Id v))
+                        , rollExclusions = filter (_ /= Id v) x.rollExclusions
+                        }
+                  )
+              , listed "Never listed:" r.rollExclusions (\e -> roll.loud \x -> x { rollExclusions = filter (_ /= e) x.rollExclusions })
+              , selectField "Never list"
+                  ([ { value: "", label: "choose an entry" } ] <> others)
+                  ""
+                  ( \v -> when (v /= "") $ roll.loud \x ->
+                      x
+                        { rollExclusions = Array.nub (Array.snoc x.rollExclusions (Id v))
+                        , rollPins = filter (_ /= Id v) x.rollPins
+                        }
+                  )
+              , Shell.muted "Pinned entries ignore the tags and the day minimum. In a document, an entry shown in full, or listed by an earlier list, is not listed again. The composer preview shows the result."
+              , smallButton "Stop listing entries under this one" (all.loud (_ { roll = Nothing }))
+              ]
+
     lintList current warnings =
       let
         mine = filter
@@ -287,6 +385,11 @@ page store = do
                               , D.td_ [ D.strong_ [ text_ e.entryTitle ], text_ (" " <> Shell.present e.entryOrganisation) ]
                               , D.td_ [ text_ (formatDates e.entryDates) ]
                               , D.td_ [ text_ (show (length e.entryBullets) <> " bullets") ]
+                              , D.td_
+                                  [ text_ case find (\c -> c.countEntry == e.entryId) library.viewDayCounts of
+                                      Just c -> show c.countDays <> " days worked"
+                                      Nothing -> ""
+                                  ]
                               , D.td_
                                   [ text_
                                       ( if isJust (find (\l -> l.linkInfoEntry == e.entryId) library.viewLinks) then "imported"

@@ -18,6 +18,7 @@ import GHC.Generics (Generic)
 import Types.Compose
 import Types.Core
 import Types.Id (Id)
+import Types.Work (DayCount)
 
 data LinkInfo = LinkInfo
   { linkInfoEntry :: Id Entry
@@ -45,6 +46,8 @@ data LibraryView = LibraryView
   , viewTemplates :: [Template]
   , viewLinks :: [LinkInfo]
   , viewShareBase :: Text
+  , viewRolls :: [Roll]
+  , viewDayCounts :: [DayCount]
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)

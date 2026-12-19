@@ -17,6 +17,7 @@ import Types.Events
 import Types.Id (Id)
 import Types.Import
 import Types.Publish
+import Types.Work
 
 -- Every JSON route of the editor. The OpenAPI document is generated from
 -- this type, so it cannot fall out of step with the routes.
@@ -41,6 +42,9 @@ type EditorJson =
     :<|> "imports" :> ReqBody '[JSON] SourceSpec :> Post '[JSON] ImportRun
     :<|> "imports" :> "candidates" :> Get '[JSON] [Candidate]
     :<|> "imports" :> "candidates" :> Capture "candidate" (Id Candidate) :> "decision" :> ReqBody '[JSON] Decision :> Post '[JSON] Candidate
+    :<|> "workdays" :> Get '[JSON] WorkLogView
+    :<|> "workdays" :> "calendar" :> ReqBody '[JSON] CalendarUpload :> Post '[JSON] CalendarResult
+    :<|> "workdays" :> "calendar" :> "sync" :> Post '[JSON] CalendarResult
 
 -- The editor listener: the JSON routes, the live event stream, the OpenAPI
 -- document, and the frontend's static files for everything else.

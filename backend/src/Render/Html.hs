@@ -3,6 +3,7 @@ module Render.Html (
   notFoundPage,
   formatDates,
   formatDay,
+  rollLine,
 ) where
 
 import Data.Text (Text)
@@ -64,6 +65,7 @@ sharePage pdfHref document =
         , if null (reBullets e)
             then ""
             else "<ul>" <> T.concat ["<li>" <> escape (resolvedText (rbText b)) <> "</li>" | b <- reBullets e] <> "</ul>"
+        , if null (reRoll e) then "" else "<p class=\"roll\">" <> escape (rollLine (reRoll e)) <> "</p>"
         , "</article>"
         ]
 
@@ -75,7 +77,17 @@ sharePage pdfHref document =
       \h3{font-size:1rem;margin:0}.contact{margin:.3rem 0 0;color:#444}\
       \.head{display:flex;justify-content:space-between;gap:1rem}.dates,.where{color:#555;font-size:.9rem}\
       \article{margin-bottom:.9rem}p{margin:.3rem 0;line-height:1.45}ul{margin:.3rem 0;padding-left:1.2rem}\
-      \li{line-height:1.45}footer{margin-top:2rem;font-size:.9rem}.recipient{margin-top:1.6rem}"
+      \li{line-height:1.45}footer{margin-top:2rem;font-size:.9rem}.recipient{margin-top:1.6rem}\
+      \.roll{font-size:.9rem;color:#333}"
+
+-- A roll as one line: "Patriots Day (2016), Ted 2 (2015)". An undated
+-- entry is its title alone.
+rollLine :: [RollItem] -> Text
+rollLine = T.intercalate ", " . map item
+  where
+    item i
+      | T.null (riYears i) = riTitle i
+      | otherwise = riTitle i <> " (" <> riYears i <> ")"
 
 -- "December 19, 2026".
 formatDay :: Day -> Text
@@ -93,7 +105,8 @@ notFoundPage =
   "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Not found</title></head>\
   \<body><p>This link is not valid.</p></body></html>"
 
--- "Mar 2020 to Present", "Mar 2020" for a single month, empty when undated.
+-- "Mar 2020 to Present", "Mar 2020" for a single month, "2014" for a
+-- single year-only date, empty when undated.
 formatDates :: DateRange -> Text
 formatDates = \case
   Undated -> ""
@@ -103,7 +116,7 @@ formatDates = \case
       | finish == start -> month start
       | otherwise -> month start <> " to " <> month finish
   where
-    month ym = name (ymMonth ym) <> " " <> T.pack (show (ymYear ym))
+    month ym = maybe "" (\m -> name m <> " ") (ymMonth ym) <> T.pack (show (ymYear ym))
     name m = case drop (m - 1) names of
       (n : _) | m >= 1 -> n
       _ -> ""

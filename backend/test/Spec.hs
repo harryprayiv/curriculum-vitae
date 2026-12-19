@@ -3,13 +3,16 @@ module Main (main) where
 import Test.Hspec
 
 import qualified Test.DecideSpec
+import qualified Test.ICalSpec
 import qualified Test.ImdbPasteSpec
 import qualified Test.ImportSpec
 import qualified Test.MachineSpec
 import qualified Test.QuerySpec
 import qualified Test.ResolveSpec
+import qualified Test.RollSpec
 import qualified Test.TokenSpec
 import qualified Test.WireSpec
+import qualified Test.WorkLogSpec
 
 main :: IO ()
 main = hspec $ do
@@ -20,4 +23,7 @@ main = hspec $ do
   describe "Domain.Token" Test.TokenSpec.spec
   describe "Import" Test.ImportSpec.spec
   describe "Adapter.ImdbPaste" Test.ImdbPasteSpec.spec
+  describe "Rolls" Test.RollSpec.spec
+  describe "Adapter.ICal" Test.ICalSpec.spec
+  describe "Work log" Test.WorkLogSpec.spec
   describe "Wire format" Test.WireSpec.spec

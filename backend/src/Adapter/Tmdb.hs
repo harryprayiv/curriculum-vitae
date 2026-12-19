@@ -96,5 +96,5 @@ mapCredits = either (Left . T.pack) Right . parseEither parser
 
 yearMonth :: Text -> Maybe YearMonth
 yearMonth t = case T.splitOn "-" (T.take 7 t) of
-  [y, m] -> YearMonth <$> readMaybe (T.unpack y) <*> readMaybe (T.unpack m)
+  [y, m] -> inMonth <$> readMaybe (T.unpack y) <*> readMaybe (T.unpack m)
   _ -> Nothing

@@ -15,7 +15,10 @@
 #set par(justify: false, leading: 0.62em)
 
 #let months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-#let month(ym) = months.at(ym.ymMonth - 1) + " " + str(ym.ymYear)
+// A date with no month is a year-only date and prints as the year.
+#let month(ym) = if ym.ymMonth == none { str(ym.ymYear) } else { months.at(ym.ymMonth - 1) + " " + str(ym.ymYear) }
+// The entries a roll lists under an entry, as one line.
+#let roll-line(items) = items.map(i => if i.riYears == "" { i.riTitle } else { i.riTitle + " (" + i.riYears + ")" }).join(", ")
 #let dates(d) = {
   if d.tag == "Undated" { "" }
   else if d.rangeEnd.tag == "Present" { month(d.rangeStart) + " to Present" }
@@ -81,6 +84,10 @@
         }
         if e.reBullets.len() > 0 {
           list(..e.reBullets.map(b => b.rbText.resolvedText))
+        }
+        if e.reRoll.len() > 0 {
+          parbreak()
+          text(size: 9.5pt, roll-line(e.reRoll))
         }
       })
     }

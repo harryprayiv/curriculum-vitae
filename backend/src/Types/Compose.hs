@@ -2,6 +2,8 @@ module Types.Compose (
   Query (..),
   Binding (..),
   Section (..),
+  RollOrder (..),
+  Roll (..),
   Profile (..),
   Weight (..),
   Target (..),
@@ -19,6 +21,7 @@ module Types.Compose (
   Template (..),
   ResolvedText (..),
   ResolvedBullet (..),
+  RollItem (..),
   ResolvedEntry (..),
   ResolvedParagraph (..),
   SectionBody (..),
@@ -62,6 +65,32 @@ data Section = Section
   , sectionQuery :: Query
   , sectionMaxEntries :: Int
   , sectionMaxBullets :: Int
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
+-- How the entries a roll lists are ordered: by recency as sections order
+-- entries, or by days worked, most first, then by recency.
+data RollOrder
+  = NewestFirst
+  | MostDaysFirst
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
+-- A list of other entries printed under one entry, as the credits behind a
+-- job (D45). The entries listed are those of rollKinds whose tags satisfy
+-- rollQuery and that have at least rollMinDays work days, plus rollPins,
+-- minus rollExclusions and the entry itself, at most rollMax of them.
+-- Pins ignore the query and the day minimum.
+data Roll = Roll
+  { rollEntry :: Id Entry
+  , rollKinds :: [EntryKind]
+  , rollQuery :: Query
+  , rollOrder :: RollOrder
+  , rollMax :: Int
+  , rollMinDays :: Int
+  , rollPins :: [Id Entry]
+  , rollExclusions :: [Id Entry]
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
@@ -215,6 +244,18 @@ data ResolvedBullet = ResolvedBullet
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
+-- One entry as a roll prints it. riYears is "2016", "2019-2020" with an
+-- en dash, "2024-" with an en dash for an open range, or empty when
+-- undated; riDays is the number of work days that count toward it.
+data RollItem = RollItem
+  { riEntry :: Id Entry
+  , riTitle :: Text
+  , riYears :: Text
+  , riDays :: Int
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
 data ResolvedEntry = ResolvedEntry
   { reId :: Id Entry
   , reKind :: EntryKind
@@ -225,6 +266,7 @@ data ResolvedEntry = ResolvedEntry
   , reDates :: DateRange
   , reDescription :: Maybe ResolvedText
   , reBullets :: [ResolvedBullet]
+  , reRoll :: [RollItem]
   , reScore :: Int
   , rePinned :: Bool
   }
@@ -259,6 +301,7 @@ data ResolveWarning
   | PinsExceedBulletLimit {warnSection :: Id Section, warnEntry :: Id Entry, warnPinned :: Int, warnLimit :: Int}
   | IneffectivePin {warnItem :: ItemRef}
   | RepeatedEntry {warnEntry :: Id Entry, warnSections :: [Id Section]}
+  | PinsExceedRollLimit {warnEntry :: Id Entry, warnPinned :: Int, warnLimit :: Int}
   | UnfilledPlaceholder {warnItem :: ItemRef, warnPlaceholder :: Text}
   | UnknownPlaceholder {warnItem :: ItemRef, warnPlaceholder :: Text}
   deriving stock (Eq, Show, Generic)

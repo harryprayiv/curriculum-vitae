@@ -115,13 +115,13 @@ spec = do
       lookup Industry (rawTags (recordFor (camera "Bunker Hill"))) `shouldBe` Just "film"
     it "maps years to January" $ do
       importedDates (rawFields (recordFor (camera "Elementary")))
-        `shouldBe` Dated (YearMonth 2012 1) (Until (YearMonth 2014 1))
+        `shouldBe` Dated (yearOnly 2012) (Until (yearOnly 2014))
       importedDates (rawFields (recordFor (camera "Free Guy")))
-        `shouldBe` Dated (YearMonth 2021 1) (Until (YearMonth 2021 1))
+        `shouldBe` Dated (yearOnly 2021) (Until (yearOnly 2021))
       importedDates (rawFields (recordFor (camera "Weekend Warriors"))) `shouldBe` Undated
     it "maps an open span to present" $
       fmap (map (importedDates . rawFields)) (readPaste (oneCredit ["Show", "TV Series", "gaffer", "2024–"]))
-        `shouldBe` Right [Dated (YearMonth 2024 1) Present]
+        `shouldBe` Right [Dated (yearOnly 2024) Present]
     it "has no URL, because copied text carries no links" $
       importedUrl (rawFields (recordFor (camera "Ted"))) `shouldBe` Nothing
 
@@ -162,7 +162,7 @@ spec = do
 
   describe "similar entries" $ do
     let fields title dates = ImportedFields title Nothing Nothing Nothing dates Nothing "" []
-        dated y z = Dated (YearMonth y 1) (Until (YearMonth z 1))
+        dated y z = Dated (yearOnly y) (Until (yearOnly z))
         named n title dates = (entry n Credit [] dates) {entryTitle = title}
         at = UTCTime (fromGregorian 2026 12 19) 0
         linked =

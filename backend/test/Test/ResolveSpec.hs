@@ -16,7 +16,7 @@ import Types.Events
 import Types.Id (Id)
 
 ym :: Int -> Int -> YearMonth
-ym = YearMonth
+ym = inMonth
 
 -- Three jobs and a project. 20 is current, 21 ended in 2019, 22 in 2015.
 events :: [DomainEvent]

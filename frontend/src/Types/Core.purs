@@ -24,7 +24,9 @@ derive newtype instance WriteForeign (Id a)
 unId :: forall a. Id a -> String
 unId (Id s) = s
 
-type YearMonth = { ymYear :: Int, ymMonth :: Int }
+-- A point on the calendar to the precision it is known: ymMonth is 1 to 12,
+-- or Nothing for a year-only date such as an IMDb credit year.
+type YearMonth = { ymYear :: Int, ymMonth :: Maybe Int }
 
 data RangeEnd = Until YearMonth | Present
 
@@ -188,6 +190,7 @@ data TokenT
 data ApplicationT
 data CandidateT
 data RunT
+data WorkDayT
 
 data ItemRef
   = EntryRef (Id EntryT)

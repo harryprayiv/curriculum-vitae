@@ -1,5 +1,8 @@
 module Types.Core (
   YearMonth (..),
+  yearOnly,
+  inMonth,
+  notBefore,
   RangeEnd (..),
   DateRange (..),
   EntryKind (..),
@@ -26,14 +29,31 @@ import GHC.Generics (Generic)
 
 import Types.Id (Id)
 
--- A calendar month. The month is 1 to 12; Domain.Decide refuses anything
--- else. The derived ordering is by year, then month.
+-- A point on the calendar to the precision it is known: a month, or a year
+-- when the month is not known (D44). The month, when present, is 1 to 12;
+-- Domain.Decide refuses anything else. The derived ordering is by year,
+-- then month, with a year-only point before every month of that year. It
+-- is used for sorting only; whether one point comes before another is
+-- notBefore.
 data YearMonth = YearMonth
   { ymYear :: Int
-  , ymMonth :: Int
+  , ymMonth :: Maybe Int
   }
   deriving stock (Eq, Ord, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
+
+yearOnly :: Int -> YearMonth
+yearOnly y = YearMonth y Nothing
+
+inMonth :: Int -> Int -> YearMonth
+inMonth y m = YearMonth y (Just m)
+
+-- Whether the first point is not before the second. When either is a year
+-- only, the years decide, so "May 2014 to 2014" is a valid range.
+notBefore :: YearMonth -> YearMonth -> Bool
+notBefore a b = case (ymMonth a, ymMonth b) of
+  (Just ma, Just mb) -> (ymYear a, ma) >= (ymYear b, mb)
+  _ -> ymYear a >= ymYear b
 
 -- The end of a date range. Present sorts after every month.
 data RangeEnd

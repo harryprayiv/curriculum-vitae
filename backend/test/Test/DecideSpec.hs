@@ -18,7 +18,7 @@ accepted lib = null . decide templates lib
 
 spec :: Spec
 spec = do
-  let job = entry 20 Employment [tagHaskell] (Dated (YearMonth 2020 1) Present)
+  let job = entry 20 Employment [tagHaskell] (Dated (inMonth 2020 1) Present)
       withJob = build [EntrySaved job, BulletSaved (bullet 30 20 [tagNix])]
 
   describe "registers" $ do
@@ -70,9 +70,9 @@ spec = do
 
   describe "dates" $ do
     it "refuses an end before the start" $
-      refused baseLibrary (EntrySaved job {entryDates = Dated (YearMonth 2020 5) (Until (YearMonth 2020 4))}) `shouldBe` True
+      refused baseLibrary (EntrySaved job {entryDates = Dated (inMonth 2020 5) (Until (inMonth 2020 4))}) `shouldBe` True
     it "refuses month 13" $
-      refused baseLibrary (EntrySaved job {entryDates = Dated (YearMonth 2020 13) Present}) `shouldBe` True
+      refused baseLibrary (EntrySaved job {entryDates = Dated (inMonth 2020 13) Present}) `shouldBe` True
 
   describe "bullets" $ do
     it "belong to one entry for good" $ do

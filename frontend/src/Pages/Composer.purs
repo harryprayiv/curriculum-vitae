@@ -311,6 +311,8 @@ page store = do
         "The pin on " <> itemName library w.warnItem <> " has no effect: no enabled section admits it."
       RepeatedEntry w ->
         itemName library (EntryRef w.warnEntry) <> " appears in " <> show (length w.warnSections) <> " sections."
+      PinsExceedRollLimit w ->
+        show w.warnPinned <> " entries are pinned in the list under " <> itemName library (EntryRef w.warnEntry) <> ", which is limited to " <> show w.warnLimit <> ". All pinned entries are listed and nothing else."
       UnfilledPlaceholder w ->
         itemName library w.warnItem <> " uses {" <> w.warnPlaceholder <> "}, which has no value. Publishing is refused until it is filled."
       UnknownPlaceholder w ->

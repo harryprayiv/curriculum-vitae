@@ -7,6 +7,7 @@ module Utils.Format
   , parseMonth
   , itemRefText
   , joinWith'
+  , rollLine
   ) where
 
 import Prelude
@@ -19,16 +20,20 @@ import Data.Int as Int
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.String (Pattern(..), joinWith, split)
 import Data.String as String
+import Types.Compose (RollItem)
 import Types.Core (DateRange(..), ItemRef(..), RangeEnd(..), YearMonth, unId)
 
 months :: Array String
 months = [ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" ]
 
 month :: YearMonth -> String
-month ym = fromMaybe "" (index months (ym.ymMonth - 1)) <> " " <> show ym.ymYear
+month ym = case ym.ymMonth of
+  Nothing -> show ym.ymYear
+  Just m -> fromMaybe "" (index months (m - 1)) <> " " <> show ym.ymYear
 
 -- The same wording as the backend's Render.Html and the Typst templates:
--- "Mar 2020 to Present", "Mar 2020" for a single month, empty when undated.
+-- "Mar 2020 to Present", "Mar 2020" for a single month, "2014" for a
+-- single year-only date, empty when undated.
 formatDates :: DateRange -> String
 formatDates = case _ of
   Undated -> ""
@@ -70,16 +75,23 @@ longMonths :: Array String
 longMonths =
   [ "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" ]
 
--- A month as the editor's text box shows it: 2020-03.
+-- A date as the editor's text box shows it: 2020-03, or 2014 for a
+-- year-only date.
 monthText :: YearMonth -> String
-monthText ym = show ym.ymYear <> "-" <> (if ym.ymMonth < 10 then "0" else "") <> show ym.ymMonth
+monthText ym = show ym.ymYear <> case ym.ymMonth of
+  Nothing -> ""
+  Just m -> "-" <> (if m < 10 then "0" else "") <> show m
 
+-- YYYY-MM, or YYYY for a year-only date.
 parseMonth :: String -> Maybe YearMonth
 parseMonth text = case split (Pattern "-") (String.trim text) of
+  [ y ] -> do
+    ymYear <- Int.fromString y
+    if String.length y == 4 then Just { ymYear, ymMonth: Nothing } else Nothing
   [ y, m ] -> do
     ymYear <- Int.fromString y
-    ymMonth <- Int.fromString m
-    if ymMonth >= 1 && ymMonth <= 12 then Just { ymYear, ymMonth } else Nothing
+    mm <- Int.fromString m
+    if mm >= 1 && mm <= 12 then Just { ymYear, ymMonth: Just mm } else Nothing
   _ -> Nothing
 
 itemRefText :: ItemRef -> String
@@ -90,3 +102,9 @@ itemRefText = case _ of
 
 joinWith' :: String -> Array String -> String
 joinWith' = joinWith
+
+-- A roll as one line, the same wording as the share page and the Typst
+-- templates: "Patriots Day (2016), Ted 2 (2015)". An undated entry is its
+-- title alone.
+rollLine :: Array RollItem -> String
+rollLine items = joinWith ", " (items <#> \i -> if i.riYears == "" then i.riTitle else i.riTitle <> " (" <> i.riYears <> ")")

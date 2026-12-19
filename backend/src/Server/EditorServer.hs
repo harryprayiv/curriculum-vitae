@@ -31,6 +31,8 @@ import qualified Service.TrackApplications as Applications
 import Service.Error
 import qualified Service.RunImports as Imports
 import qualified Service.Publishing as Publish
+import qualified Service.RecordWorkDays as WorkLog
+import Types.Work (CalendarUpload (..))
 import Types.Api
 import Types.Compose
 import Types.Import (SourceLink (..))
@@ -84,6 +86,9 @@ jsonServer env =
     :<|> (\spec -> run env (Imports.runImport spec))
     :<|> ok Imports.listCandidates
     :<|> (\candidate decision -> run env (Imports.decideCandidate candidate decision))
+    :<|> ok WorkLog.workLog
+    :<|> (\upload -> run env (WorkLog.importCalendar (calendarText upload)))
+    :<|> run env WorkLog.syncCalendar
   where
     secret = envSecret env
 
@@ -114,6 +119,8 @@ jsonServer env =
               | l <- Map.elems (libLinks lib)
               ]
           , viewShareBase = configShareBase (envConfig env)
+          , viewRolls = Map.elems (libRolls lib)
+          , viewDayCounts = dayCounts lib
           }
 
     commands events = run env $ do

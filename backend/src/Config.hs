@@ -38,6 +38,9 @@ data Config = Config
   -- ^ CV_GITHUB_TOKEN_FILE. Optional.
   , configTmdbKeyFile :: Maybe FilePath
   -- ^ CV_TMDB_KEY_FILE. Optional.
+  , configCalendarUrlFile :: Maybe FilePath
+  -- ^ CV_WORK_CALENDAR_URL_FILE. Optional. A file holding the published
+  -- link of the work calendar.
   }
 
 loadConfig :: IO Config
@@ -57,3 +60,4 @@ loadConfig = do
     <*> text "CV_STATIC_DIR" "static"
     <*> lookupEnv "CV_GITHUB_TOKEN_FILE"
     <*> lookupEnv "CV_TMDB_KEY_FILE"
+    <*> lookupEnv "CV_WORK_CALENDAR_URL_FILE"
