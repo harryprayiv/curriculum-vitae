@@ -1,0 +1,8 @@
+.dev/
+dist-newstyle/
+backend/cabal.project.local
+frontend/output/
+frontend/dist/
+frontend/.spago/
+result
+result-*

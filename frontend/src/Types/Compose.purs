@@ -1,0 +1,234 @@
+module Types.Compose where
+
+import Prelude
+
+import Data.Maybe (Maybe)
+import Data.Tuple (Tuple(..))
+import Types.Core (BulletT, DateRange, DocumentKind, EntryKind, EntryT, Id, Identity, ItemRef, Namespace, ParagraphT, ProfileT, RegisterT, SectionT, TagT, TargetT)
+import Types.Wire (contents, readEnum, tagOf, tagged, taggedWith, unknownTag)
+import Yoga.JSON (class ReadForeign, class WriteForeign, readImpl, writeImpl)
+
+-- The mirror of the backend's Types.Compose.
+
+-- A boolean expression over the tags of one item. The backend's
+-- Domain.Query gives its meaning; the frontend only builds and shows it.
+data Query
+  = QTrue
+  | QTag (Id TagT)
+  | QNamespace Namespace
+  | QAnd (Array Query)
+  | QOr (Array Query)
+  | QNot Query
+
+derive instance Eq Query
+
+instance ReadForeign Query where
+  readImpl f = tagOf f >>= case _ of
+    "QTrue" -> pure QTrue
+    "QTag" -> QTag <$> contents f
+    "QNamespace" -> QNamespace <$> contents f
+    "QAnd" -> QAnd <$> contents f
+    "QOr" -> QOr <$> contents f
+    "QNot" -> QNot <$> contents f
+    other -> unknownTag "Query" other
+
+instance WriteForeign Query where
+  writeImpl = case _ of
+    QTrue -> tagged "QTrue"
+    QTag t -> taggedWith "QTag" t
+    QNamespace n -> taggedWith "QNamespace" n
+    QAnd qs -> taggedWith "QAnd" qs
+    QOr qs -> taggedWith "QOr" qs
+    QNot q -> taggedWith "QNot" q
+
+data Binding = BindEntries (Array EntryKind) | BindParagraphs
+
+derive instance Eq Binding
+
+instance ReadForeign Binding where
+  readImpl f = tagOf f >>= case _ of
+    "BindEntries" -> BindEntries <$> contents f
+    "BindParagraphs" -> pure BindParagraphs
+    other -> unknownTag "Binding" other
+
+instance WriteForeign Binding where
+  writeImpl = case _ of
+    BindEntries kinds -> taggedWith "BindEntries" kinds
+    BindParagraphs -> tagged "BindParagraphs"
+
+type Section =
+  { sectionId :: Id SectionT
+  , sectionHeading :: String
+  , sectionBinding :: Binding
+  , sectionQuery :: Query
+  , sectionMaxEntries :: Int
+  , sectionMaxBullets :: Int
+  }
+
+type Profile =
+  { profileId :: Id ProfileT
+  , profileName :: String
+  , profileDocument :: DocumentKind
+  , profileTemplate :: String
+  , profileSections :: Array Section
+  }
+
+type Weight = { weightTag :: Id TagT, weightValue :: Int }
+
+type Target =
+  { targetId :: Id TargetT
+  , targetName :: String
+  , targetWeights :: Array Weight
+  , targetRegister :: Id RegisterT
+  , targetFallback :: Array (Id RegisterT)
+  }
+
+data Mark = Pinned | Excluded
+
+derive instance Eq Mark
+
+instance ReadForeign Mark where
+  readImpl = readEnum "Mark" [ Tuple "Pinned" Pinned, Tuple "Excluded" Excluded ]
+
+instance WriteForeign Mark where
+  writeImpl = case _ of
+    Pinned -> writeImpl "Pinned"
+    Excluded -> writeImpl "Excluded"
+
+type ItemMark = { markItem :: ItemRef, markState :: Mark }
+
+type Selection =
+  { selectionProfile :: Id ProfileT
+  , selectionTarget :: Id TargetT
+  , selectionMarks :: Array ItemMark
+  }
+
+type RenderOverride = { overrideOrder :: Array (Id SectionT), overrideDisabled :: Array (Id SectionT) }
+
+emptyOverride :: RenderOverride
+emptyOverride = { overrideOrder: [], overrideDisabled: [] }
+
+type Draft =
+  { draftProfile :: Id ProfileT
+  , draftTarget :: Id TargetT
+  , draftOverride :: RenderOverride
+  }
+
+data LintRule
+  = MaxLength Int
+  | StartsWithVerb (Array String)
+  | NoFirstPerson
+  | BannedWords (Array String)
+
+derive instance Eq LintRule
+
+instance ReadForeign LintRule where
+  readImpl f = tagOf f >>= case _ of
+    "MaxLength" -> MaxLength <$> contents f
+    "StartsWithVerb" -> StartsWithVerb <$> contents f
+    "NoFirstPerson" -> pure NoFirstPerson
+    "BannedWords" -> BannedWords <$> contents f
+    other -> unknownTag "LintRule" other
+
+instance WriteForeign LintRule where
+  writeImpl = case _ of
+    MaxLength n -> taggedWith "MaxLength" n
+    StartsWithVerb verbs -> taggedWith "StartsWithVerb" verbs
+    NoFirstPerson -> tagged "NoFirstPerson"
+    BannedWords ws -> taggedWith "BannedWords" ws
+
+data LintScope = LintDescriptions | LintBullets | LintParagraphs
+
+derive instance Eq LintScope
+
+lintScopes :: Array LintScope
+lintScopes = [ LintDescriptions, LintBullets, LintParagraphs ]
+
+lintScopeName :: LintScope -> String
+lintScopeName = case _ of
+  LintDescriptions -> "LintDescriptions"
+  LintBullets -> "LintBullets"
+  LintParagraphs -> "LintParagraphs"
+
+instance ReadForeign LintScope where
+  readImpl = readEnum "LintScope" (lintScopes <#> \s -> Tuple (lintScopeName s) s)
+
+instance WriteForeign LintScope where
+  writeImpl = writeImpl <<< lintScopeName
+
+type LintSetting = { lintRule :: LintRule, lintScopes :: Array LintScope }
+
+type LintWarning =
+  { lintItem :: ItemRef
+  , lintRegister :: Id RegisterT
+  , lintViolated :: LintRule
+  , lintMessage :: String
+  }
+
+type Template =
+  { templateId :: String
+  , templateName :: String
+  , templateAtsSafe :: Boolean
+  , templateDocuments :: Array DocumentKind
+  , templateTypst :: String
+  , templateLayout :: String
+  }
+
+type ResolvedText = { resolvedText :: String, resolvedRegister :: Id RegisterT }
+
+type ResolvedBullet = { rbId :: Id BulletT, rbText :: ResolvedText, rbScore :: Int, rbPinned :: Boolean }
+
+type ResolvedEntry =
+  { reId :: Id EntryT
+  , reKind :: EntryKind
+  , reTitle :: String
+  , reOrganisation :: Maybe String
+  , reLocation :: Maybe String
+  , reUrl :: Maybe String
+  , reDates :: DateRange
+  , reDescription :: Maybe ResolvedText
+  , reBullets :: Array ResolvedBullet
+  , reScore :: Int
+  , rePinned :: Boolean
+  }
+
+type ResolvedParagraph = { rpId :: Id ParagraphT, rpText :: ResolvedText, rpScore :: Int, rpPinned :: Boolean }
+
+data SectionBody = EntriesBody (Array ResolvedEntry) | ParagraphsBody (Array ResolvedParagraph)
+
+instance ReadForeign SectionBody where
+  readImpl f = tagOf f >>= case _ of
+    "EntriesBody" -> EntriesBody <$> contents f
+    "ParagraphsBody" -> ParagraphsBody <$> contents f
+    other -> unknownTag "SectionBody" other
+
+type ResolvedSection = { rsId :: Id SectionT, rsHeading :: String, rsBody :: SectionBody }
+
+data ResolveWarning
+  = PinsExceedEntryLimit { warnSection :: Id SectionT, warnPinned :: Int, warnLimit :: Int }
+  | PinsExceedBulletLimit { warnSection :: Id SectionT, warnEntry :: Id EntryT, warnPinned :: Int, warnLimit :: Int }
+  | IneffectivePin { warnItem :: ItemRef }
+  | RepeatedEntry { warnEntry :: Id EntryT, warnSections :: Array (Id SectionT) }
+
+instance ReadForeign ResolveWarning where
+  readImpl f = tagOf f >>= case _ of
+    "PinsExceedEntryLimit" -> PinsExceedEntryLimit <$> readImpl f
+    "PinsExceedBulletLimit" -> PinsExceedBulletLimit <$> readImpl f
+    "IneffectivePin" -> IneffectivePin <$> readImpl f
+    "RepeatedEntry" -> RepeatedEntry <$> readImpl f
+    other -> unknownTag "ResolveWarning" other
+
+-- The output of resolution: the one contract between the backend resolver,
+-- this preview and the Typst renderer. The specification's ResolvedResume
+-- is this type with rdKind = Resume.
+type ResolvedDocument =
+  { rdKind :: DocumentKind
+  , rdProfile :: Id ProfileT
+  , rdTarget :: Id TargetT
+  , rdTemplate :: String
+  , rdPosition :: Int
+  , rdIdentity :: Identity
+  , rdSections :: Array ResolvedSection
+  , rdWarnings :: Array ResolveWarning
+  , rdLint :: Array LintWarning
+  }

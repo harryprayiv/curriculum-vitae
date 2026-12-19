@@ -1,0 +1,21 @@
+module Main (main) where
+
+import Test.Hspec
+
+import qualified Test.DecideSpec
+import qualified Test.ImportSpec
+import qualified Test.MachineSpec
+import qualified Test.QuerySpec
+import qualified Test.ResolveSpec
+import qualified Test.TokenSpec
+import qualified Test.WireSpec
+
+main :: IO ()
+main = hspec $ do
+  describe "Domain.Query" Test.QuerySpec.spec
+  describe "Domain.Decide" Test.DecideSpec.spec
+  describe "Domain.Resolve" Test.ResolveSpec.spec
+  describe "State.ApplicationMachine" Test.MachineSpec.spec
+  describe "Domain.Token" Test.TokenSpec.spec
+  describe "Import" Test.ImportSpec.spec
+  describe "Wire format" Test.WireSpec.spec

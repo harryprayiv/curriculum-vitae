@@ -1,0 +1,18 @@
+[
+  {
+    "templateId": "ats-plain",
+    "templateName": "ATS plain",
+    "templateAtsSafe": true,
+    "templateDocuments": ["Resume", "CoverLetter"],
+    "templateTypst": "ats-plain",
+    "templateLayout": "plain"
+  },
+  {
+    "templateId": "classic",
+    "templateName": "Classic",
+    "templateAtsSafe": false,
+    "templateDocuments": ["Resume", "CoverLetter"],
+    "templateTypst": "classic",
+    "templateLayout": "classic"
+  }
+]

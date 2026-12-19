@@ -1,0 +1,140 @@
+/* curriculum-vitae editor.
+   The editor is a working tool: a dense, quiet frame around the one thing
+   that should look like a finished document, the preview. */
+
+:root {
+  --paper: #fbfaf7;
+  --ink: #1d1c1a;
+  --muted: #6d6a63;
+  --line: #d9d5cb;
+  --panel: #f1eee6;
+  --accent: #1f4e79;
+  --bad: #9c2b20;
+  --good: #2f6b3a;
+  --ui: "Inter", "Helvetica Neue", Arial, sans-serif;
+  --doc: "Libertinus Serif", "Iowan Old Style", Georgia, serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--panel);
+  color: var(--ink);
+  font: 14px/1.45 var(--ui);
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 1rem;
+  padding: 0.6rem 1.2rem;
+  background: var(--ink);
+}
+.brand { color: var(--paper); font-family: var(--doc); font-size: 1.15rem; margin-right: 1rem; }
+.nav-link { color: #c9c5ba; text-decoration: none; padding: 0.15rem 0; border-bottom: 2px solid transparent; }
+.nav-link:hover { color: var(--paper); }
+.nav-link.active { color: var(--paper); border-bottom-color: var(--paper); }
+
+main { padding: 1rem 1.2rem 4rem; }
+.page > h1 { font: 600 1.3rem var(--ui); margin: 0.2rem 0 0.8rem; }
+h2 { font: 600 1.05rem var(--ui); margin: 0 0 0.5rem; }
+h3 { font: 600 0.82rem var(--ui); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0.9rem 0 0.3rem; }
+
+.card, .panel > * {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.9rem 1rem;
+  margin: 0.7rem 0;
+}
+.panel:empty { display: none; }
+
+.row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 0.9rem; margin: 0.4rem 0; }
+.muted { color: var(--muted); font-size: 0.9em; }
+
+.field { display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; }
+.field-label { font-size: 0.75rem; color: var(--muted); }
+.check { display: inline-flex; align-items: center; gap: 0.35rem; }
+
+input[type="text"], input[type="number"], select, textarea {
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0.3rem 0.45rem;
+  min-width: 13rem;
+}
+input.narrow, input[type="number"] { min-width: 5rem; width: 6rem; }
+textarea { width: min(46rem, 90vw); line-height: 1.4; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.btn {
+  font: inherit;
+  color: var(--paper);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 0.32rem 0.75rem;
+  cursor: pointer;
+}
+.btn.small { color: var(--accent); background: transparent; padding: 0.1rem 0.45rem; font-size: 0.85rem; }
+.btn.danger { background: var(--bad); border-color: var(--bad); }
+.btn:hover { filter: brightness(1.1); }
+
+.notice { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 1.2rem; white-space: pre-line; background: var(--paper); border-bottom: 1px solid var(--line); }
+.notice.good { border-left: 4px solid var(--good); }
+.notice.bad { border-left: 4px solid var(--bad); color: var(--bad); }
+
+table.list { border-collapse: collapse; width: 100%; background: var(--paper); margin: 0.5rem 0; }
+table.list td, table.list th { border-bottom: 1px solid var(--line); padding: 0.35rem 0.6rem; text-align: left; vertical-align: top; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.3rem 0; }
+.chip { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 0.05rem 0.55rem; font-size: 0.85rem; }
+.chip-x { border: 0; background: none; color: var(--muted); cursor: pointer; margin-left: 0.25rem; }
+.tag-options { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.3rem; align-items: flex-end; }
+.tag-create { display: inline-flex; align-items: flex-end; gap: 0.4rem; }
+
+.variant { display: flex; align-items: flex-end; gap: 0.5rem; margin: 0.3rem 0; }
+.bullet, .section-editor { border-left: 3px solid var(--line); padding: 0.2rem 0 0.2rem 0.8rem; margin: 0.7rem 0; }
+.kinds { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin: 0.3rem 0; }
+.query-node { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.4rem; }
+.query-child { flex-basis: 100%; display: flex; align-items: flex-end; gap: 0.4rem; margin-left: 1.4rem; padding-left: 0.6rem; border-left: 2px solid var(--line); }
+
+.lint, .warnings { color: #7a5a00; margin: 0.4rem 0; padding-left: 1.2rem; }
+
+.composer { display: grid; grid-template-columns: minmax(16rem, 22rem) 1fr; gap: 1.2rem; align-items: start; }
+@media (max-width: 900px) { .composer { grid-template-columns: 1fr; } }
+.composer-controls { background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: 0.8rem 1rem; }
+.composer-controls ol { padding-left: 1.2rem; }
+
+/* The preview: the document itself. Both layouts are one column on screen;
+   the classic layout puts the contact lines beside the name. */
+.preview {
+  background: #fff;
+  color: #111;
+  font: 15px/1.45 var(--doc);
+  padding: 2.6rem 3rem;
+  margin: 0.8rem 0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15), 0 8px 24px rgba(0, 0, 0, 0.08);
+}
+.preview h1 { font: 700 1.9rem var(--doc); margin: 0; }
+.preview .contact { margin: 0.2rem 0 0; color: #333; }
+.preview h2 { font: 700 0.95rem var(--doc); text-transform: uppercase; letter-spacing: 0.07em; margin: 1.3rem 0 0.5rem; }
+.preview.layout-classic header { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; }
+.preview.layout-classic h2 { border-bottom: 1px solid #777; padding-bottom: 0.15rem; }
+.preview h3 { font: 700 1rem var(--doc); text-transform: none; letter-spacing: 0; color: inherit; margin: 0; }
+.preview .entry { margin-bottom: 0.8rem; }
+.preview .entry-head { display: flex; justify-content: space-between; gap: 1rem; }
+.preview .dates, .preview .where { color: #444; font-size: 0.92em; }
+.preview p { margin: 0.25rem 0; }
+.preview ul { margin: 0.25rem 0; padding-left: 1.2rem; }
+.preview .tools { font: 12px var(--ui); margin-left: 0.5rem; opacity: 0.35; }
+.preview .entry:hover .tools, .preview li:hover .tools, .preview .paragraph:hover .tools { opacity: 1; }
+
+pre { white-space: pre-wrap; word-break: break-word; font-size: 0.8rem; background: var(--panel); padding: 0.4rem; }

@@ -1,0 +1,1536 @@
+-- allium: 3
+-- curriculum-vitae.allium
+--
+-- A single-user, self-hosted resume and CV builder. The user keeps one
+-- library of everything that could appear on a resume, cover letter or CV.
+-- Every item carries tags. A document is not written by hand: it is
+-- resolved from the library by a Profile (structure) and a Target
+-- (audience). Changing the Target changes which items appear, how they
+-- rank, and which phrasing of each item is used.
+--
+-- This file is the source of truth. The code in backend/ and frontend/ was
+-- written from it and is described in @guidance lines. Where this file and
+-- the code disagree, the code is wrong.
+--
+-- This file was written without access to the Allium checker. It follows
+-- the syntax of cheeblr.allium, which passes `allium check` (allium-tools
+-- 3.6.1), but it has not itself been checked. Run `allium check` on it
+-- before relying on it.
+--
+-- How to read this file
+--   Value types and enumerations come first, then entities, then the rules
+--   that change them, then resolution, then invariants, then the screens as
+--   surfaces. The Decisions section at the end (D1 to D32) lists every
+--   choice made where the brief was silent. Each took the more restrictive
+--   option unless it says otherwise.
+--
+-- Types that cross the frontend and backend boundary
+--   Both sides write these by hand: Haskell under backend/src/Types,
+--   PureScript under frontend/src/Types, with the same field names. The
+--   backend test Test.WireSpec pins the JSON of each sum type.
+--     Query, Binding, Section, Profile, Weight, Target, Mark, Selection,
+--     RenderOverride, Draft, ResolvedDocument (the brief's ResolvedResume)
+--     with ResolvedSection, ResolvedEntry, ResolvedBullet,
+--     ResolvedParagraph, ResolvedText and ResolveWarning, LintRule,
+--     LintSetting, LintWarning, Template, Entry, Bullet, Paragraph, Variant,
+--     Tag, Register, DateRange, YearMonth, Identity, ItemRef, Command (the
+--     backend's DomainEvent), EventRecord, LibraryView, CoverageReport,
+--     Snapshot, SnapshotSummary, ShareToken, Application,
+--     ApplicationStatus, ApplicationCommand, SourceSpec, Candidate (the
+--     import candidate), FieldDiff, Decision, ImportRun.
+
+----------------------------------------------------------------------
+-- Value Types
+----------------------------------------------------------------------
+
+-- A calendar month. month is 1 to 12.
+value YearMonth {
+    year: Integer
+    month: Integer
+}
+
+-- An undated entry is its own constructor. It is not a range with missing
+-- fields. An end is a month or the explicit constructor present.
+value DateRange {
+    kind: undated | dated
+    start: YearMonth when kind = dated
+    end_kind: until | present when kind = dated
+    end: YearMonth when kind = dated and end_kind = until
+}
+
+-- One text of one item in one register.
+value Variant {
+    register: Register
+    text: String
+}
+
+value ContactLine {
+    label: String
+    value: String
+}
+
+value Weight {
+    tag: Tag
+    value: Integer
+}
+
+-- A boolean expression over the tags of one item. It is data shared by
+-- frontend and backend and is edited in the UI as a tree.
+value Query {
+    kind: q_true | q_tag | q_namespace | q_and | q_or | q_not
+    tag: Tag when kind = q_tag
+    namespace: Namespace when kind = q_namespace
+    operands: List<Query> when kind in {q_and, q_or}
+    operand: Query when kind = q_not
+}
+
+-- A reference to any item of the library.
+value ItemRef {
+    kind: entry | bullet | paragraph
+    entry: Entry when kind = entry
+    bullet: Bullet when kind = bullet
+    paragraph: Paragraph when kind = paragraph
+}
+
+-- Per draft. Sections named in order come first, in that order. The rest
+-- follow in Profile order. Sections in disabled are left out.
+value RenderOverride {
+    order: List<Section>
+    disabled: Set<Section>
+}
+
+-- What the composer sends: which Profile, which Target, and the override.
+-- Pins and exclusions are not in the draft. They are stored (Selection).
+value Draft {
+    profile: Profile
+    target: Target
+    override: RenderOverride
+}
+
+value LintRule {
+    kind: max_length | starts_with_verb | no_first_person | banned_words
+    limit: Integer when kind = max_length
+    words: List<String> when kind in {starts_with_verb, banned_words}
+}
+
+value LintSetting {
+    rule: LintRule
+    scopes: Set<LintScope>
+}
+
+value LintWarning {
+    item: ItemRef
+    register: Register
+    rule: LintRule
+    message: String
+}
+
+value ResolvedText {
+    text: String
+    register: Register
+}
+
+value ResolvedBullet {
+    bullet: Bullet
+    text: ResolvedText
+    score: Integer
+    pinned: Boolean
+}
+
+value ResolvedEntry {
+    entry: Entry
+    kind: EntryKind
+    title: String
+    organisation: String?
+    location: String?
+    url: String?
+    dates: DateRange
+    description: ResolvedText?
+    bullets: List<ResolvedBullet>
+    score: Integer
+    pinned: Boolean
+}
+
+value ResolvedParagraph {
+    paragraph: Paragraph
+    text: ResolvedText
+    score: Integer
+    pinned: Boolean
+}
+
+value ResolvedSection {
+    section: Section
+    heading: String
+    entries: List<ResolvedEntry>
+    paragraphs: List<ResolvedParagraph>
+}
+
+value ResolveWarning {
+    kind: pins_exceed_entry_limit | pins_exceed_bullet_limit | ineffective_pin | repeated_entry
+    section: Section?
+    entry: Entry?
+    item: ItemRef?
+    pinned: Integer?
+    limit: Integer?
+}
+
+-- The pure output of resolution. Every text is already chosen from a
+-- register. This is the one contract between the backend resolver, the
+-- frontend's HTML preview and the Typst PDF renderer. The brief calls the
+-- resume case ResolvedResume. A resolved cover letter is the same type
+-- with kind = cover_letter.
+value ResolvedDocument {
+    kind: DocumentKind
+    profile: Profile
+    target: Target
+    template: Template
+    position: Integer
+    identity: Identity
+    sections: List<ResolvedSection>
+    warnings: List<ResolveWarning>
+    lint: List<LintWarning>
+}
+
+-- What an import adapter fills in for one source record.
+value ImportedFields {
+    title: String
+    organisation: String?
+    location: String?
+    url: String?
+    dates: DateRange
+    priority: Integer?
+    description: String
+    bullets: List<String>
+}
+
+value FieldDiff {
+    field: ImportField
+    synced: String?
+    current: String
+    incoming: String
+    state: DiffState
+}
+
+----------------------------------------------------------------------
+-- Enumerations
+----------------------------------------------------------------------
+
+-- Closed. Adding a kind is a change to this file and to both Types.Core
+-- modules.
+enum EntryKind { employment | education | project | credit | award | publication | certification | volunteer | skill_group | summary }
+
+-- Closed.
+enum Namespace { role | lang | tool | domain | skill | industry | level }
+
+enum DocumentKind { resume | cover_letter }
+
+enum Mark { pinned | excluded }
+
+enum LintScope { descriptions | bullets | paragraphs }
+
+enum ImportField { title | organisation | location | url | dates | priority | description }
+
+enum DiffState { unchanged | source_changed | user_edited | conflict }
+
+enum ApplicationCommand { mark_sent | start_interviewing | receive_offer | mark_rejected | withdraw }
+
+----------------------------------------------------------------------
+-- Entities: the library
+----------------------------------------------------------------------
+
+-- The person the documents are about. There is exactly one, because there
+-- is one user (D1). A user id would attach here.
+entity Identity {
+    name: String
+    contacts: List<ContactLine>
+}
+
+-- A tag is a first-class record. Items refer to Tag records, never to free
+-- text, so the user never has to remember or retype a tag exactly.
+entity Tag {
+    namespace: Namespace
+    value: String
+
+    entries: Entry with this in tags
+    bullets: Bullet with this in tags
+    paragraphs: Paragraph with this in tags
+}
+
+-- A named audience register for phrasing, for example general, software,
+-- film, academic, terse. Registers are user-defined. Exactly one is the
+-- default.
+entity Register {
+    name: String
+    is_default: Boolean
+}
+
+-- A dated or undated container: a job, a degree, a project, a credit.
+entity Entry {
+    kind: EntryKind
+    title: String
+    organisation: String?
+    location: String?
+    url: String?
+    dates: DateRange
+    priority: Integer?
+    tags: Set<Tag>
+    description: List<Variant>
+    bullets: List<Bullet>
+    link: SourceLink?
+}
+
+entity Bullet {
+    entry: Entry
+    tags: Set<Tag>
+    text: List<Variant>
+    priority: Integer?
+    pinned_in_entry: Boolean
+}
+
+-- A cover letter item. Paragraphs never appear in resumes and Entries
+-- never appear in cover letters.
+entity Paragraph {
+    label: String
+    tags: Set<Tag>
+    text: List<Variant>
+    priority: Integer?
+}
+
+-- Part of a Profile. Hide when empty is always on and is therefore not a
+-- field. bound_kinds is empty exactly when the section binds paragraphs.
+entity Section {
+    profile: Profile
+    heading: String
+    binds_paragraphs: Boolean
+    bound_kinds: Set<EntryKind>
+    query: Query
+    max_entries: Integer
+    max_bullets: Integer
+}
+
+-- Structure only: which sections, in which order, each with a query, and
+-- which template.
+entity Profile {
+    name: String
+    document: DocumentKind
+    template: Template
+    sections: List<Section>
+}
+
+-- An audience: weighted tags, a preferred register and a fallback chain
+-- that ends in the default register. Reusable across Profiles.
+entity Target {
+    name: String
+    weights: List<Weight>
+    register: Register
+    fallback: List<Register>
+}
+
+-- The pins and exclusions of one Profile and Target pair.
+entity Selection {
+    profile: Profile
+    target: Target
+    marks: Map<ItemRef, Mark>
+}
+
+-- The lint rules in force. There is one LintConfig.
+entity LintConfig {
+    settings: List<LintSetting>
+}
+
+-- Templates are data: a row of templates.json in the template directory
+-- and a directory holding main.typ. A template is added without changing
+-- any type. layout names the matching Deku HTML layout.
+external entity Template {
+    name: String
+    ats_safe: Boolean
+    documents: Set<DocumentKind>
+    typst_directory: String
+    layout: String
+}
+
+----------------------------------------------------------------------
+-- Entities: history
+----------------------------------------------------------------------
+
+-- One row of the append-only log. Everything above this heading is
+-- event-sourced: its current state is the fold of the log, in order. An
+-- edit is a new event. A delete is a tombstone event. The history of any
+-- item can be rebuilt by replaying its events.
+entity DomainEvent {
+    position: Integer
+    type: String
+    aggregate: String
+    payload: String
+    occurred_at: Timestamp
+}
+
+----------------------------------------------------------------------
+-- Entities: publishing and applications
+----------------------------------------------------------------------
+
+-- A published document with the inputs that produced it. Never edited and
+-- never deleted. The Profile and Target versions are identified by
+-- position: replaying the log to that position gives both as they were.
+entity Snapshot {
+    document: ResolvedDocument
+    profile_name: String
+    target_name: String
+    override: RenderOverride
+    position: Integer
+    pdf: String
+    published_at: Timestamp
+
+    tokens: ShareToken with snapshot = this
+}
+
+-- A revocable signed share token. The string in the link is the token id
+-- and an HMAC-SHA256 over the token id and the snapshot id, keyed with the
+-- server secret. It is computed, not stored.
+entity ShareToken {
+    snapshot: Snapshot
+    issued_at: Timestamp
+    status: live | revoked
+    revoked_at: Timestamp when status = revoked
+
+    transitions status {
+        live -> revoked
+        terminal: revoked
+    }
+}
+
+entity Application {
+    company: String
+    role: String
+    applied_on: Date
+    notes: String?
+    resume: Snapshot?
+    letter: Snapshot?
+    status: drafted | sent | interviewing | offer | rejected | withdrawn
+
+    changes: StatusChange with application = this
+
+    transitions status {
+        drafted -> sent
+        sent -> interviewing
+        sent -> rejected
+        sent -> withdrawn
+        interviewing -> offer
+        interviewing -> rejected
+        interviewing -> withdrawn
+        terminal: offer, rejected, withdrawn
+    }
+}
+
+entity StatusChange {
+    application: Application
+    from: String
+    to: String
+    at: Timestamp
+}
+
+----------------------------------------------------------------------
+-- Entities: import
+----------------------------------------------------------------------
+
+-- Where records come from. The pipeline is the same for every adapter:
+-- Source, ImportRun, StagedCandidate, Decision.
+entity Source {
+    adapter: github | tmdb | imdb
+    github_user: String when adapter = github
+    include_forks: Boolean when adapter = github
+    tmdb_person: Integer when adapter = tmdb
+    imdb_name: String when adapter = imdb
+    principals_path: String when adapter = imdb
+    basics_path: String when adapter = imdb
+}
+
+entity ImportRun {
+    source: Source
+    started_at: Timestamp
+    fetched: Integer
+    staged: Integer
+
+    candidates: StagedCandidate with run = this
+}
+
+-- One source record waiting for a decision.
+entity StagedCandidate {
+    run: ImportRun
+    adapter: String
+    source_id: String
+    kind: EntryKind
+    fields: ImportedFields
+    proposed_tags: List<String>
+    raw: String
+    merge_target: Entry?
+    status: staged | accepted | merged | rejected
+
+    existing_link: SourceLinks where adapter = this.adapter and source_id = this.source_id
+    linked_entry: existing_link.entry ?? merge_target
+
+    transitions status {
+        staged -> accepted
+        staged -> merged
+        staged -> rejected
+        terminal: accepted, merged, rejected
+    }
+}
+
+-- The link from an Entry to the source record it came from. synced is what
+-- the adapter produced at the last sync. It is the baseline that tells a
+-- change at the source from an edit by the user.
+entity SourceLink {
+    entry: Entry
+    adapter: String
+    source_id: String
+    synced: ImportedFields
+    raw: String
+    synced_at: Timestamp
+}
+
+----------------------------------------------------------------------
+-- Configuration
+----------------------------------------------------------------------
+
+config {
+    -- A libpq connection string.
+    database_url: String = "host=/run/postgresql dbname=curriculum_vitae"
+    -- The editor listener. No authentication. LAN only.
+    editor_host: String = "127.0.0.1"
+    editor_port: Integer = 8080
+    -- The share listener. Read-only. The only listener meant to be reached
+    -- from outside the LAN.
+    share_host: String = "127.0.0.1"
+    share_port: Integer = 8081
+    share_base_url: String = "http://localhost:8081"
+    -- A file of at least 32 bytes. No default that works: the backend
+    -- refuses to start without it.
+    secret_file: String
+    typst_binary: String = "typst"
+    template_directory: String = "templates"
+    static_directory: String = "static"
+    -- Optional adapter credentials, each named by file.
+    github_token_file: String?
+    tmdb_key_file: String?
+    -- How long the composer waits after a change before asking the backend.
+    compose_debounce: Duration = 250.milliseconds
+}
+
+----------------------------------------------------------------------
+-- Commands and the log
+----------------------------------------------------------------------
+--
+-- A command is a proposed event. The user sends a batch of commands. Each
+-- is checked against the library as the previous ones in the batch left
+-- it. If every one is accepted, all are appended to the log unchanged, in
+-- order, in one database transaction, and applied to the projection. If
+-- any is refused, none is appended and the refusal says why. One batch is
+-- decided at a time.
+
+rule CommitBatch {
+    when: UserSendsCommands(commands)
+    requires: commands.all(c => accepted(c))
+    ensures:
+        for c in commands:
+            DomainEvent.created(type: c.type, aggregate: c.aggregate,
+                                payload: c, occurred_at: now)
+            Applied(c)
+        LibraryChanged()
+    @guidance
+        -- Backend: Effect.LibraryStore.Commit. Domain.Decide.decideAll is
+        -- accepted; Domain.Library.apply is Applied and is the only code
+        -- that changes the library. The projection is held in memory and
+        -- rebuilt by replaying the log at startup (D2). The log table has
+        -- rules that turn UPDATE and DELETE into no-ops.
+        -- LibraryChanged is the server-sent event on /api/events. Every
+        -- open editor reads the library again when it arrives.
+}
+
+rule SeedEmptyLog {
+    when: BackendStartsOnEmptyLog()
+    ensures:
+        Register.created(name: "general", is_default: true)
+        LintConfig.created(settings: default_lint_settings)
+    @guidance
+        -- The only way a default register comes to exist. These two events
+        -- are appended without passing through the command checks.
+}
+
+-- Identity -----------------------------------------------------------
+
+rule SetIdentity {
+    when: Applied(IdentitySet(identity))
+    requires: identity.contacts.all(c => c.label != "" and c.value != "")
+    ensures: Identity = identity
+}
+
+-- Tags ---------------------------------------------------------------
+
+rule CreateTag {
+    when: Applied(TagCreated(namespace, value))
+    requires: value = trimmed(value) and value != ""
+    requires: not exists Tags where namespace = namespace and lower(value) = lower(this.value)
+    ensures: Tag.created(namespace: namespace, value: value)
+    @guidance
+        -- Creating a tag is always its own explicit command. Saving an item
+        -- never creates one. The tag picker lists existing tags with search
+        -- and, for text that matches none, offers this command.
+}
+
+rule RenameTag {
+    when: Applied(TagRenamed(tag, value))
+    requires: value = trimmed(value) and value != ""
+    requires: not exists Tags where this != tag and namespace = tag.namespace and lower(value) = lower(this.value)
+    ensures: tag.value = value
+    @guidance
+        -- Items hold the Tag record, so the rename shows everywhere at once.
+}
+
+rule DeleteUnusedTag {
+    when: Applied(TagDeleted(tag))
+    requires: tag_uses(tag) = 0
+    ensures: not exists tag
+    @guidance
+        -- tag_uses counts items that carry the tag, Targets that weight it
+        -- and section queries that name it. A tag in use is refused with a
+        -- message that says to merge it instead.
+}
+
+rule MergeTag {
+    when: Applied(TagMerged(from, into))
+    requires: from != into
+    ensures:
+        for e in Entries where from in tags:
+            e.tags = e.tags - {from} + {into}
+        for b in Bullets where from in tags:
+            b.tags = b.tags - {from} + {into}
+        for p in Paragraphs where from in tags:
+            p.tags = p.tags - {from} + {into}
+        for t in Targets:
+            ReweightedForMerge(t, from, into)
+        for s in Sections:
+            s.query = replace_tag(s.query, from, into)
+        not exists from
+    @guidance
+        -- ReweightedForMerge: a Target that weighted only from now weights
+        -- into with the same value. A Target that weighted both keeps the
+        -- weight of into and drops the weight of from (D7). Merging across
+        -- namespaces is allowed (D8).
+}
+
+-- Registers ----------------------------------------------------------
+
+rule SaveRegister {
+    when: Applied(RegisterSaved(register, name))
+    requires: name = trimmed(name) and name != ""
+    requires: not exists Registers where this != register and lower(this.name) = lower(name)
+    requires: not register.is_default_changed
+    ensures: register.name = name
+    @guidance
+        -- Creates the register when it is new, with is_default false, and
+        -- renames it otherwise. No command can make a register the default
+        -- or stop it being the default (D5).
+}
+
+rule DeleteRegister {
+    when: Applied(RegisterDeleted(register))
+    requires: not register.is_default
+    requires: not exists Variants where register = register
+    requires: not exists Targets where register = register or register in fallback
+    ensures: not exists register
+}
+
+-- Items --------------------------------------------------------------
+
+rule SaveEntry {
+    when: Applied(EntrySaved(entry))
+    requires: entry.title != ""
+    requires: valid_dates(entry.dates)
+    requires: entry.tags.all(t => exists t)
+    requires: valid_variants(entry.description, allow_empty_default: true)
+    requires: entry.bullets is a permutation of the bullets the entry already has
+    ensures: Entry = entry
+    @guidance
+        -- A Saved command carries the whole new value. It creates the record
+        -- when the id is new and replaces it otherwise.
+        -- valid_dates: month 1 to 12, and an end month not before the start.
+        -- valid_variants: see OneDefaultVariant and OneVariantPerRegister.
+        -- An entry's default register text may be empty, because an entry
+        -- may have no description (D10). Saving an entry may reorder its
+        -- bullets but cannot add or remove them: bullets are their own
+        -- commands.
+}
+
+rule DeleteEntry {
+    when: Applied(EntryDeleted(entry))
+    ensures:
+        for b in entry.bullets:
+            not exists b
+        for s in Selections:
+            s.marks = s.marks without entry and its bullets
+        not exists entry.link
+        not exists entry
+    @guidance
+        -- A tombstone in the log. Snapshots that included the entry keep
+        -- their own copy and stay intact.
+}
+
+rule SaveBullet {
+    when: Applied(BulletSaved(bullet))
+    requires: exists bullet.entry
+    requires: bullet.entry is the entry the bullet already belongs to, when it exists
+    requires: bullet.tags.all(t => exists t)
+    requires: valid_variants(bullet.text, allow_empty_default: false)
+    ensures: Bullet = bullet
+    @guidance
+        -- A new bullet goes to the end of its entry's list. A bullet belongs
+        -- to exactly one entry for good.
+}
+
+rule DeleteBullet {
+    when: Applied(BulletDeleted(bullet))
+    ensures: not exists bullet
+}
+
+rule SaveParagraph {
+    when: Applied(ParagraphSaved(paragraph))
+    requires: paragraph.label != ""
+    requires: paragraph.tags.all(t => exists t)
+    requires: valid_variants(paragraph.text, allow_empty_default: false)
+    ensures: Paragraph = paragraph
+}
+
+rule DeleteParagraph {
+    when: Applied(ParagraphDeleted(paragraph))
+    ensures: not exists paragraph
+}
+
+-- Profiles and Targets -----------------------------------------------
+
+rule SaveProfile {
+    when: Applied(ProfileSaved(profile))
+    requires: profile.name != ""
+    requires: profile.document in profile.template.documents
+    requires: profile.document is the document the profile already has, when it exists
+    requires: profile.sections.all(s => s.heading != "" and s.max_entries >= 1 and s.max_bullets >= 0)
+    requires: profile.sections.all(s => tags_of(s.query).all(t => exists t))
+    requires: profile.document = resume implies profile.sections.all(s => not s.binds_paragraphs and s.bound_kinds.count >= 1)
+    requires: profile.document = cover_letter implies profile.sections.all(s => s.binds_paragraphs)
+    ensures: Profile = profile
+}
+
+rule DeleteProfile {
+    when: Applied(ProfileDeleted(profile))
+    ensures:
+        for s in Selections where profile = profile:
+            not exists s
+        not exists profile
+}
+
+rule SaveTarget {
+    when: Applied(TargetSaved(target))
+    requires: target.name != ""
+    requires: target.weights.all(w => exists w.tag)
+    requires: no tag is weighted twice
+    requires: exists target.register
+    requires: target.fallback has no duplicates and ends in the default register
+    requires: target.register.is_default or target.register not in target.fallback
+    ensures: Target = target
+}
+
+rule DeleteTarget {
+    when: Applied(TargetDeleted(target))
+    ensures:
+        for s in Selections where target = target:
+            not exists s
+        not exists target
+}
+
+-- Pins and exclusions ------------------------------------------------
+
+rule SetMark {
+    when: Applied(MarkSet(profile, target, item, mark))
+    requires: exists item
+    requires: profile.document = resume implies item.kind in {entry, bullet}
+    requires: profile.document = cover_letter implies item.kind = paragraph
+    ensures: Selection(profile, target).marks[item] = mark
+    @guidance
+        -- mark is pinned, excluded or nothing. Nothing clears the mark. An
+        -- item has at most one mark per pair, so it is never both pinned
+        -- and excluded.
+}
+
+rule ConfigureLint {
+    when: Applied(LintConfigured(settings))
+    requires: settings.all(s => s.scopes.count >= 1)
+    requires: settings.all(s => s.rule.kind = max_length implies s.rule.limit > 0)
+    requires: settings.all(s => s.rule.kind in {starts_with_verb, banned_words} implies s.rule.words.count >= 1)
+    ensures: LintConfig.settings = settings
+}
+
+----------------------------------------------------------------------
+-- Query evaluation
+----------------------------------------------------------------------
+--
+-- satisfies(tags, query) says whether a set of tags satisfies a query. The
+-- query is a hard filter.
+--
+--   q_true          every tag set, including the empty one
+--   q_tag t         the set contains t
+--   q_namespace n   the set contains at least one tag in namespace n
+--   q_and qs        every q in qs holds. q_and of no operands holds
+--   q_or qs         some q in qs holds. q_or of no operands does not hold
+--   q_not q         q does not hold
+--
+-- Backend: Domain.Query.satisfies. The frontend never evaluates a query.
+
+----------------------------------------------------------------------
+-- Resolution
+----------------------------------------------------------------------
+--
+-- resolve is a total, pure function
+--
+--   (library at a log position, Profile, Target, Selection, RenderOverride)
+--     -> ResolvedDocument
+--
+-- Cover letters resolve through the same steps with Paragraphs in place of
+-- Entries and no bullets. Backend: Domain.Resolve.resolveWith. The
+-- frontend never duplicates it.
+--
+-- Step 1. Order the sections. Sections named in override.order come first,
+--   in that order. The Profile's remaining sections follow in Profile
+--   order. Sections in override.disabled are removed. Ids the Profile does
+--   not have are ignored. Score never reorders sections.
+--
+-- Step 2. Filter. For each section, take every Entry whose kind is in
+--   bound_kinds (or every Paragraph, for a paragraph section), remove the
+--   excluded ones, and keep those whose own tags satisfy the section
+--   query. A Bullet of a kept Entry is eligible when it is not excluded
+--   and either has no tags or its tags together with its Entry's tags
+--   satisfy the section query.
+--
+-- Step 3. Score. score(tags) is the sum of the Target's weights over the
+--   tags. A tag the Target does not weight counts zero. A Bullet's score
+--   is score(its own tags). A Paragraph's score is score(its tags). An
+--   Entry's score is score(its own tags) plus the highest score among its
+--   eligible Bullets when that is above zero (D13).
+--
+-- Step 4. Rank. Entries are ordered by, in turn: pinned first, score
+--   descending, priority descending with no priority counting as zero,
+--   recency descending, id ascending. Recency compares the end of the date
+--   range, present being later than any month, then the start. An undated
+--   entry is less recent than any dated one. Bullets are ordered by:
+--   pinned first, score descending, priority descending, position in the
+--   Entry's own bullet list ascending, id ascending (D14). A Bullet is
+--   pinned when the Selection pins it or when it is marked always first in
+--   its Entry. Paragraphs are ordered by: pinned first, score descending,
+--   priority descending, id ascending. Each is a total order.
+--
+-- Step 5. Trim. Keep the first max_entries items of a section, then for
+--   each kept Entry the first max_bullets of its ranked bullets. Pinned
+--   items count toward the limits. When a section has more pinned items
+--   than its limit, every pinned item is kept, nothing else is, and a
+--   pins_exceed_entry_limit warning is attached. The same holds for
+--   bullets with pins_exceed_bullet_limit (D15).
+--
+-- Step 6. Select text. For each kept item take the variant in the Target's
+--   preferred register, otherwise the variant in the first register of the
+--   fallback chain that has one, otherwise the variant in the default
+--   register, which always exists. An Entry whose chosen description is
+--   empty has no description.
+--
+-- Step 7. Drop sections that end up with no entries or paragraphs.
+--
+-- Step 8. Attach warnings. ineffective_pin for each pinned item that is
+--   not in the document. repeated_entry for each Entry that appears in
+--   more than one section (D17). Then the lint warnings of every text
+--   selected in step 6.
+
+rule ResolveDraft {
+    when: ComposerSendsDraft(draft)
+    requires: exists draft.profile and exists draft.target
+    ensures: ComposerShows(resolve(Library, draft.profile, draft.target,
+                                   Selection(draft.profile, draft.target),
+                                   draft.override))
+    @guidance
+        -- Changes nothing. The composer waits config.compose_debounce after
+        -- the last change, sends the draft, and shows the answer. An answer
+        -- to an older draft that arrives after a newer one was sent is
+        -- dropped.
+}
+
+----------------------------------------------------------------------
+-- Lint
+----------------------------------------------------------------------
+--
+-- Lint results are warnings attached to item variants and to a
+-- ResolvedDocument. Lint never blocks resolution, rendering or publishing.
+--
+--   max_length n       the text is longer than n characters
+--   starts_with_verb   the first word is not in the configured list
+--   no_first_person    the text contains i, me, my, mine, myself, we, our,
+--                      ours or us as a word
+--   banned_words       the text contains one of the configured words
+--
+-- A setting applies only to the scopes it lists. Empty text has no
+-- warnings. Backend: Domain.Lint.
+
+----------------------------------------------------------------------
+-- Publishing
+----------------------------------------------------------------------
+
+rule Publish {
+    when: UserPublishes(draft)
+    requires: exists draft.profile and exists draft.target
+    requires: pdf_rendered(resolve_draft(draft))
+    ensures:
+        let snapshot = Snapshot.created(document: resolve_draft(draft),
+                                        profile_name: draft.profile.name,
+                                        target_name: draft.target.name,
+                                        override: draft.override,
+                                        position: Library.position,
+                                        published_at: now)
+        ShareToken.created(snapshot: snapshot, issued_at: now, status: live)
+    @guidance
+        -- Freezes the current resolution. The PDF is rendered once, by the
+        -- Typst binary pinned in the Nix flake, and stored with the
+        -- snapshot. If Typst fails nothing is stored (D19). The backend
+        -- writes the ResolvedDocument as document.json beside the
+        -- template's main.typ and compiles with system fonts ignored. The
+        -- template reads the JSON. No text of the document is ever placed
+        -- in Typst source.
+}
+
+rule IssueToken {
+    when: UserIssuesToken(snapshot)
+    ensures: ShareToken.created(snapshot: snapshot, issued_at: now, status: live)
+}
+
+rule RevokeToken {
+    when: UserRevokesToken(token)
+    requires: token.status = live
+    ensures:
+        token.status = revoked
+        token.revoked_at = now
+    @guidance
+        -- The link stops working. The snapshot is not touched.
+}
+
+rule ViewShared {
+    when: VisitorPresentsToken(presented)
+    requires: well_formed(presented)
+    requires: signature_verifies(presented)
+    requires: token_of(presented).status = live
+    ensures: VisitorSees(token_of(presented).snapshot)
+    @guidance
+        -- The share listener serves two GET routes, the page and the PDF,
+        -- both keyed by the token string. A malformed string, a wrong
+        -- signature, an unknown token and a revoked token all get the same
+        -- 404. Backend: Server.ShareServer, Service.Publishing.sharedSnapshot.
+}
+
+----------------------------------------------------------------------
+-- Applications
+----------------------------------------------------------------------
+
+rule CreateApplication {
+    when: UserCreatesApplication(company, role, applied_on, notes)
+    requires: company != "" and role != ""
+    ensures: Application.created(company: company, role: role,
+                                 applied_on: applied_on, notes: notes,
+                                 status: drafted)
+}
+
+rule AttachSnapshots {
+    when: UserAttachesSnapshots(application, resume, letter)
+    requires: application.status = drafted
+    requires: resume = null or resume.document.kind = resume
+    requires: letter = null or letter.document.kind = cover_letter
+    ensures:
+        application.resume = resume
+        application.letter = letter
+}
+
+rule UpdateNotes {
+    when: UserUpdatesNotes(application, notes)
+    requires: application.status = drafted
+    ensures: application.notes = notes
+}
+
+rule MarkSent {
+    when: UserCommandsApplication(application, mark_sent)
+    requires: application.status = drafted
+    requires: application.resume != null
+    ensures:
+        StatusChange.created(application: application, from: "drafted", to: "sent", at: now)
+        application.status = sent
+}
+
+rule StartInterviewing {
+    when: UserCommandsApplication(application, start_interviewing)
+    requires: application.status = sent
+    ensures:
+        StatusChange.created(application: application, from: "sent", to: "interviewing", at: now)
+        application.status = interviewing
+}
+
+rule ReceiveOffer {
+    when: UserCommandsApplication(application, receive_offer)
+    requires: application.status = interviewing
+    ensures:
+        StatusChange.created(application: application, from: "interviewing", to: "offer", at: now)
+        application.status = offer
+}
+
+rule RejectApplication {
+    when: UserCommandsApplication(application, mark_rejected)
+    requires: application.status in {sent, interviewing}
+    ensures:
+        StatusChange.created(application: application, from: application.status, to: "rejected", at: now)
+        application.status = rejected
+}
+
+rule WithdrawApplication {
+    when: UserCommandsApplication(application, withdraw)
+    requires: application.status in {sent, interviewing}
+    ensures:
+        StatusChange.created(application: application, from: application.status, to: "withdrawn", at: now)
+        application.status = withdrawn
+    @guidance
+        -- Backend: State.ApplicationMachine, a crem machine whose topology
+        -- is exactly the transitions block of Application. An action that
+        -- tried an edge outside it would not compile.
+}
+
+----------------------------------------------------------------------
+-- Import
+----------------------------------------------------------------------
+
+rule RunImport {
+    when: UserRunsImport(source)
+    requires: records_fetched(source)
+    ensures:
+        let run = ImportRun.created(source: source, started_at: now)
+        for record in fetched(source):
+            StageRecord(run, record)
+    @guidance
+        -- Running an adapter never changes the library.
+}
+
+rule StageRecord {
+    when: StageRecord(run, record)
+    requires: record.linked_entry = null or needs_review(diff(record))
+    ensures:
+        for old in StagedCandidates where adapter = record.adapter and source_id = record.source_id and status = staged:
+            not exists old
+        StagedCandidate.created(run: run, adapter: record.adapter,
+                                source_id: record.source_id, kind: record.kind,
+                                fields: record.fields,
+                                proposed_tags: record.proposed_tags,
+                                raw: record.raw, status: staged)
+    @guidance
+        -- A record already linked to an Entry is staged only when its diff
+        -- has a field in state source_changed or conflict. A staged
+        -- candidate for the same source record is replaced, so a record
+        -- fetched twice is reviewed once.
+}
+
+-- The diff of a linked Entry against an incoming record, per field.
+--   unchanged       current equals incoming
+--   user_edited     incoming equals synced and current differs
+--   source_changed  incoming differs from synced and current equals synced
+--   conflict        all three differ, or there is no synced baseline and
+--                   current differs from incoming
+-- Bullets are created on the first accept and are not compared (D26).
+
+rule AcceptCandidate {
+    when: UserDecides(candidate, accept, fields, tags)
+    requires: candidate.status = staged
+    requires: candidate.linked_entry = null
+    requires: tags.all(t => exists t)
+    ensures:
+        let entry = Entry.created(kind: candidate.kind, title: fields.title,
+                                  organisation: fields.organisation,
+                                  location: fields.location, url: fields.url,
+                                  dates: fields.dates, priority: fields.priority,
+                                  tags: tags)
+        for text in fields.bullets:
+            Bullet.created(entry: entry, pinned_in_entry: false)
+        SourceLink.created(entry: entry, adapter: candidate.adapter,
+                           source_id: candidate.source_id,
+                           synced: candidate.fields, raw: candidate.raw,
+                           synced_at: now)
+        candidate.status = accepted
+    @guidance
+        -- fields is what the user accepted, which may be the adapter's
+        -- fields or the user's edit of them. The link baseline is always
+        -- what the adapter produced. Proposed tags are suggestions: only
+        -- tags that exist as Tag records are attached, and the review
+        -- screen offers to create a missing one as its own command. The
+        -- new records are ordinary commands and go through CommitBatch.
+}
+
+rule MergeCandidate {
+    when: UserDecides(candidate, merge_into, entry)
+    requires: candidate.status = staged
+    requires: candidate.linked_entry = null
+    requires: entry.link = null
+    ensures: candidate.merge_target = entry
+    @guidance
+        -- The candidate becomes a diff against the chosen Entry with no
+        -- baseline, so every differing field is a conflict. Nothing in the
+        -- library changes until ApplyDiff.
+}
+
+rule ApplyDiff {
+    when: UserDecides(candidate, apply_diff, fields_to_take)
+    requires: candidate.status = staged
+    requires: candidate.linked_entry != null
+    ensures:
+        for field in fields_to_take:
+            candidate.linked_entry[field] = candidate.fields[field]
+        SourceLink(candidate.linked_entry).synced = candidate.fields
+        candidate.status = if candidate.merge_target != null then merged else accepted
+    @guidance
+        -- Only the named fields are overwritten. A field the user edited
+        -- since the last sync is overwritten only if the user names it.
+        -- The baseline moves to the incoming record either way.
+}
+
+rule RejectCandidate {
+    when: UserDecides(candidate, reject)
+    requires: candidate.status = staged
+    ensures: candidate.status = rejected
+}
+
+-- GitHub adapter field mapping (backend: Adapter.GitHub.mapRepository).
+-- One request per page of 100 repositories of GET /users/{user}/repos with
+-- type=owner, and one per repository for its languages. Forks are skipped
+-- unless include_forks.
+--
+--   source_id      the numeric repository id
+--   kind           project
+--   title          name
+--   organisation   none
+--   location       none
+--   url            html_url
+--   dates          dated, from the month of created_at until the month of
+--                  pushed_at
+--   priority       stargazers_count when it is above zero, otherwise none
+--   description    description, or empty
+--   bullets        one bullet, "Written in A (70%), B (20%)", listing each
+--                  language whose share of bytes is ten percent or more,
+--                  largest first. No bullet when no language is known
+--   proposed tags  lang:<language> for each language listed in the bullet,
+--                  domain:<topic> for each repository topic
+--
+-- Credits adapters. tmdb reads /3/person/{id}/combined_credits with an API
+-- key. imdb reads the non-commercial datasets title.principals.tsv and
+-- title.basics.tsv from files on the server, plain or gzipped. Nothing is
+-- scraped. Both map to kind credit; the mappings are in Adapter.Tmdb and
+-- Adapter.Imdb. The IMDb datasets carry years only, so a year maps to
+-- January of that year (D28).
+
+----------------------------------------------------------------------
+-- Coverage
+----------------------------------------------------------------------
+--
+-- The coverage report, computed over the current library:
+--   tags no item carries
+--   items with no tags
+--   for each register other than the default, items with no variant in it
+--   items never included: items absent from resolve(profile, target,
+--     stored Selection, no override) for every current Profile and Target
+--   ineffective pins, per Profile and Target pair
+-- Backend: Domain.Coverage.
+
+----------------------------------------------------------------------
+-- Invariants
+----------------------------------------------------------------------
+
+invariant ExactlyOneDefaultRegister {
+    Registers.count(r => r.is_default) = 1
+}
+
+invariant OneDefaultVariant {
+    for e in Entries:
+        e.description.count(v => v.register.is_default) = 1
+    for b in Bullets:
+        b.text.count(v => v.register.is_default) = 1
+    for p in Paragraphs:
+        p.text.count(v => v.register.is_default) = 1
+}
+
+invariant OneVariantPerRegister {
+    for b in Bullets:
+        for r in Registers:
+            b.text.count(v => v.register = r) <= 1
+}
+
+invariant ItemTagsAreRecords {
+    for e in Entries:
+        e.tags.all(t => exists t)
+    for b in Bullets:
+        b.tags.all(t => exists t)
+    for p in Paragraphs:
+        p.tags.all(t => exists t)
+}
+
+invariant TagValuesUniqueInNamespace {
+    for a in Tags:
+        for b in Tags:
+            a != b and a.namespace = b.namespace implies lower(a.value) != lower(b.value)
+}
+
+invariant BulletBelongsToItsEntry {
+    for b in Bullets:
+        b in b.entry.bullets
+}
+
+invariant DateRangeOrdered {
+    for e in Entries:
+        e.dates.kind = dated and e.dates.end_kind = until implies e.dates.end >= e.dates.start
+}
+
+invariant KindsStayApart {
+    for s in Sections:
+        s.profile.document = resume implies not s.binds_paragraphs
+        s.profile.document = cover_letter implies s.binds_paragraphs
+}
+
+invariant FallbackEndsInDefault {
+    for t in Targets:
+        t.fallback.last.is_default
+}
+
+invariant AtLeastOneAtsSafeTemplate {
+    Templates.count(t => t.ats_safe) >= 1
+}
+
+-- The same inputs at the same log position always give an identical
+-- ResolvedDocument. resolve reads nothing but its arguments: no clock, no
+-- randomness, no iteration order that is not fixed by a total order.
+invariant ResolutionIsDeterministic {
+    for a in Resolutions:
+        for b in Resolutions:
+            a.inputs = b.inputs implies a.document = b.document
+}
+
+invariant PinCannotAdmit {
+    for d in Resolutions:
+        for s in d.document.sections:
+            s.entries.all(e => satisfies(e.entry.tags, s.section.query))
+}
+
+invariant ExcludedNeverIncluded {
+    for d in Resolutions:
+        d.document.items.all(i => d.selection.marks[i] != excluded)
+}
+
+invariant NoEmptySections {
+    for d in Resolutions:
+        d.document.sections.all(s => s.entries.count + s.paragraphs.count >= 1)
+}
+
+invariant LogIsAppendOnly {
+    for e in DomainEvents:
+        e is never updated and never deleted
+}
+
+invariant SnapshotsAreImmutable {
+    for s in Snapshots:
+        s is never updated and never deleted
+}
+
+invariant SentHasResume {
+    for a in Applications:
+        a.status != drafted implies a.resume != null
+}
+
+invariant OneLinkPerSourceRecord {
+    for a in SourceLinks:
+        for b in SourceLinks:
+            a != b implies a.adapter != b.adapter or a.source_id != b.source_id
+}
+
+----------------------------------------------------------------------
+-- Actors
+----------------------------------------------------------------------
+
+-- The one user, at the editor on the LAN. There is no sign-in.
+actor User {
+    identified_by: reaching the editor listener
+}
+
+-- Anyone holding a share link.
+actor Visitor {
+    identified_by: ShareToken where status = live
+}
+
+----------------------------------------------------------------------
+-- Surfaces
+----------------------------------------------------------------------
+
+surface LibraryScreens {
+    facing user: User
+
+    exposes:
+        Entries
+        Bullets
+        Paragraphs
+        Tags
+        Registers
+        lint_warnings(Library)
+
+    provides:
+        UserSendsCommands(commands)
+
+    @guarantee TagsAreChosenNotTyped
+        -- Every tag picker lists existing Tag records with search. Text
+        -- that matches no tag offers explicit creation and nothing else.
+
+    @guidance
+        -- Pages.Entries, Pages.Paragraphs, Pages.Vocabulary. An editor
+        -- holds a draft and sends it as one batch on Save. A new entry is
+        -- created empty, then its bullets, then the entry again with the
+        -- bullets in order. Merging a tag asks for confirmation first.
+}
+
+surface StructureScreens {
+    facing user: User
+
+    exposes:
+        Profiles
+        Targets
+        Templates
+
+    provides:
+        UserSendsCommands(commands)
+
+    @guidance
+        -- Pages.Profiles edits a section's query as a tree
+        -- (UI.QueryEditor). Pages.Targets edits the fallback chain without
+        -- the default register and always saves it with the default
+        -- register last.
+}
+
+surface Composer {
+    facing user: User
+
+    exposes:
+        Profiles
+        Targets
+        resolve_draft(draft)
+        Selection(draft.profile, draft.target).marks
+
+    provides:
+        ComposerSendsDraft(draft)
+        UserSendsCommands(commands)
+        UserPublishes(draft)
+
+    @guarantee PreviewIsTheBackends
+        -- The preview draws the ResolvedDocument exactly as received. The
+        -- frontend never filters, ranks, trims or picks a variant.
+
+    @guidance
+        -- Pages.Composer. The composer state is one Poll derived from the
+        -- chosen Profile and Target, the render override and the library's
+        -- log position. A pin or exclusion is a MarkSet command. The
+        -- library is read again, the position changes, and the composer
+        -- asks for a new resolution. Excluded items are listed beside the
+        -- preview so they can be brought back.
+}
+
+surface PublishedScreens {
+    facing user: User
+
+    exposes:
+        Snapshots
+        Applications
+
+    provides:
+        UserIssuesToken(snapshot)
+        UserRevokesToken(token)
+            when token.status = live
+        UserCreatesApplication(company, role, applied_on, notes)
+        for application in Applications:
+            UserAttachesSnapshots(application, resume, letter)
+                when application.status = drafted
+            UserUpdatesNotes(application, notes)
+                when application.status = drafted
+            UserCommandsApplication(application, command)
+                when command is a legal move from application.status
+}
+
+surface ImportScreen {
+    facing user: User
+
+    exposes:
+        StagedCandidates where status = staged
+
+    provides:
+        UserRunsImport(source)
+        for candidate in StagedCandidates where status = staged:
+            UserDecides(candidate, accept, fields, tags)
+                when candidate.linked_entry = null
+            UserDecides(candidate, merge_into, entry)
+                when candidate.linked_entry = null
+            UserDecides(candidate, apply_diff, fields_to_take)
+                when candidate.linked_entry != null
+            UserDecides(candidate, reject)
+
+    @guidance
+        -- In a diff, fields in state source_changed start ticked and
+        -- fields in state conflict start unticked.
+}
+
+surface CoverageScreen {
+    facing user: User
+
+    exposes:
+        coverage(Library)
+}
+
+surface ShareRoute {
+    facing visitor: Visitor
+
+    exposes:
+        visitor.snapshot.document
+        visitor.snapshot.pdf
+
+    provides:
+        VisitorPresentsToken(presented)
+
+    @guarantee NothingButTheSnapshot
+        -- The share listener is a separate server on its own port. Its
+        -- route type holds the page and the PDF and nothing else, so no
+        -- editor operation is reachable through it. It answers GET and
+        -- HEAD only. The page has no script and no link to the editor.
+        -- Its requests are logged without the path, because the path is
+        -- the token.
+}
+
+----------------------------------------------------------------------
+-- Deferred
+----------------------------------------------------------------------
+
+-- Further renderers of ResolvedDocument. Each is a new function from
+-- ResolvedDocument to bytes. Nothing in the entities or rules changes.
+deferred Render.plain_text   -- for ATS paste boxes
+deferred Render.markdown
+deferred Render.latex
+deferred Render.json_resume
+deferred Render.docx
+
+deferred Templates.user_editable  -- templates are already data
+deferred Users.multiple           -- see D1 for where a user id attaches
+
+----------------------------------------------------------------------
+-- Open Questions
+----------------------------------------------------------------------
+
+open question "Should a cover letter carry per-application text, such as the company name and a greeting, or is that a Paragraph the user writes for the application?"
+open question "Should notes on an Application stay editable after it is sent, for interview notes? D22 says no."
+open question "Should a drafted Application be withdrawable without ever being sent? The brief's transitions say no."
+open question "Should the default register be changeable, given that every item would then need a text in the new default?"
+open question "Should re-import compare bullets as well as entry fields?"
+
+----------------------------------------------------------------------
+-- Decisions (2026-12-18)
+----------------------------------------------------------------------
+--
+-- Every choice made where the brief was silent. The more restrictive
+-- option was taken unless a line says otherwise.
+--
+-- Scope and storage
+-- D1  There is one Identity (name and contact lines), set by its own
+--     command. The brief has no entity for who the resume is about, and a
+--     resume needs one. A user id would attach to Identity, to every
+--     DomainEvent, and to Snapshot and Application rows. The tables have a
+--     nullable user_id column for that and nothing reads it.
+-- D2  The current-state projection is held in memory and rebuilt by
+--     replaying the log at startup. Postgres holds the log, snapshots,
+--     share tokens, applications and import staging. This makes "the
+--     library at a log position" a replay to that position, and makes the
+--     projection a pure fold that the tests exercise directly.
+-- D3  A command is a proposed event and an accepted command is stored
+--     unchanged. Saved commands carry the whole new value of a record.
+-- D4  The client names new records with UUIDs. The backend generates ids
+--     only for snapshots, tokens, applications and import records.
+--
+-- Registers, tags and variants
+-- D5  The default register is created once, named "general", and is fixed.
+--     It can be renamed. It cannot be deleted and no other register can
+--     become the default.
+-- D6  A register other than the default can be deleted only when no
+--     variant and no Target uses it.
+-- D7  Tag merge: a Target that weights both tags keeps the weight of the
+--     tag merged into.
+-- D8  Tag merge across namespaces is allowed. This is the less
+--     restrictive option: moving tool:haskell into lang:haskell is the
+--     ordinary reason to merge.
+-- D9  Tag values are unique within a namespace ignoring case, and have no
+--     surrounding spaces.
+-- D10 An Entry's default register description may be empty. A Bullet's and
+--     a Paragraph's may not. A variant outside the default register is
+--     never empty: it is removed instead.
+-- D11 Entry has an optional url field, and Paragraph has a label used in
+--     lists. Neither is in the brief.
+--
+-- Resolution
+-- D12 A pin cannot admit an item the section query rejects. The pin is
+--     reported as ineffective. This is the brief's recommended answer.
+-- D13 An Entry's score adds the best eligible Bullet score only when it is
+--     above zero. A negatively weighted bullet can be trimmed away, so it
+--     does not count against its Entry.
+-- D14 Bullets have no dates, so position in the Entry's own list takes
+--     the place of recency in their ordering.
+-- D15 When pins exceed a limit every pinned item is kept and the limit is
+--     exceeded, with a warning. The brief says a pin is always included
+--     if the query admits it, which rules out trimming pins.
+-- D16 An ineffective pin is any pinned item absent from the resolved
+--     document: the query rejected it, no enabled section binds its kind,
+--     or it is a bullet whose Entry is not in the document.
+-- D17 An Entry may appear in more than one section. It is reported with a
+--     repeated_entry warning and not removed.
+-- D18 Override ids the Profile does not have are ignored. A Profile cannot
+--     change between resume and cover letter after it is created.
+--
+-- Publishing and applications
+-- D19 Publishing fails as a whole when the PDF cannot be rendered. Lint
+--     never blocks it.
+-- D20 A snapshot's Profile and Target versions are identified by the log
+--     position, and the names of both at publish time are stored for
+--     display.
+-- D21 A snapshot can have several share tokens. Revoking one does not
+--     affect the others. An invalid and a revoked token are
+--     indistinguishable to a visitor.
+-- D22 An Application's company, role and date are fixed at creation. Its
+--     attachments and notes can change only while it is drafted.
+-- D23 The only move out of drafted is to sent.
+--
+-- Import
+-- D24 A candidate never creates tags. Proposed tags that exist are
+--     attached. A missing one is offered for explicit creation.
+-- D25 Merging a candidate into an Entry is refused when the Entry already
+--     has a source link.
+-- D26 Re-import compares entry-level fields only. Imported bullets are
+--     created on the first accept and are the user's from then on.
+-- D27 GitHub stars map to priority, so starred repositories rank first
+--     among equal scores.
+-- D28 A source that gives only a year maps it to January of that year.
+-- D29 Adapter credentials are read from files named in configuration and
+--     never arrive in a request.
+--
+-- Lint, templates and deployment
+-- D30 Each lint setting lists the scopes it applies to (descriptions,
+--     bullets, paragraphs), because "must start with a verb" is noise on
+--     a paragraph.
+-- D31 Two templates ship: ats-plain (ATS-safe: one column, no tables, no
+--     grids, real text) and classic (grids for the header and dates, not
+--     marked ATS-safe). The page size is US Letter.
+-- D32 The editor and the share route are separate listeners on separate
+--     ports, both bound to 127.0.0.1 unless configured. The backend serves
+--     the frontend's static files on the editor listener, so the editor
+--     is one origin and needs no CORS.

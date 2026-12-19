@@ -1,0 +1,150 @@
+cabal-version: 3.0
+name: curriculum-vitae
+version: 0.1.0.0
+synopsis: A single-user resume and CV builder that resolves documents from a tagged library
+license: AGPL-3.0-only
+author: Harry Pray IV
+maintainer: harry@harryprayiv.com
+build-type: Simple
+
+common shared
+    default-language: GHC2021
+    default-extensions:
+        DataKinds
+        DeriveAnyClass
+        DerivingStrategies
+        GADTs
+        LambdaCase
+        OverloadedStrings
+        TypeFamilies
+    ghc-options: -Wall -Wcompat -Wincomplete-record-updates -Wincomplete-uni-patterns -Wredundant-constraints
+
+library
+    import: shared
+    hs-source-dirs: src
+    exposed-modules:
+        API.EditorRoutes
+        API.OpenApi
+        API.ShareRoutes
+        API.MediaTypes
+        Adapter.GitHub
+        Adapter.Imdb
+        Adapter.Tmdb
+        App
+        Config
+        DB.ApplicationRows
+        DB.EventLog
+        DB.ImportRows
+        DB.Pool
+        DB.Schema
+        DB.SnapshotRows
+        Domain.Coverage
+        Domain.Decide
+        Domain.ImportDiff
+        Domain.Library
+        Domain.Lint
+        Domain.Query
+        Domain.Resolve
+        Domain.Token
+        Effect.ApplicationStore
+        Effect.Clock
+        Effect.GenUUID
+        Effect.ImportStore
+        Effect.LibraryStore
+        Effect.Pdf
+        Effect.SnapshotStore
+        Effect.SourceFetch
+        Infrastructure.Broadcast
+        Infrastructure.SSE
+        Logging
+        Render.Html
+        Server.EditorServer
+        Server.Env
+        Server.ShareServer
+        Service.TrackApplications
+        Service.Error
+        Service.RunImports
+        Service.Publishing
+        State.ApplicationMachine
+        Types.Api
+        Types.Compose
+        Types.Core
+        Types.Events
+        Types.Id
+        Types.Import
+        Types.Json
+        Types.Publish
+    build-depends:
+        base >=4.17 && <5
+      , aeson
+      , async
+      , base64-bytestring
+      , bytestring
+      , containers
+      , crem
+      , crypton
+      , directory
+      , effectful
+      , filepath
+      , hasql >=1.9 && <1.10
+      , hasql-pool >=1.3 && <1.4
+      , http-client
+      , http-client-tls
+      , http-media
+      , http-types
+      , katip
+      , lens
+      , memory
+      , mtl
+      , openapi3
+      , process
+      , scientific
+      , servant
+      , servant-openapi3
+      , servant-server
+      , singletons-base
+      , singletons-th
+      , stm
+      , temporary
+      , text
+      , time
+      , uuid
+      , wai
+      , warp
+      , zlib
+
+executable curriculum-vitae
+    import: shared
+    hs-source-dirs: app
+    main-is: Main.hs
+    ghc-options: -threaded -rtsopts "-with-rtsopts=-N"
+    build-depends: base, curriculum-vitae
+
+test-suite curriculum-vitae-tests
+    import: shared
+    type: exitcode-stdio-1.0
+    hs-source-dirs: test
+    main-is: Spec.hs
+    other-modules:
+        Fixture
+        Test.DecideSpec
+        Test.ImportSpec
+        Test.MachineSpec
+        Test.QuerySpec
+        Test.ResolveSpec
+        Test.TokenSpec
+        Test.WireSpec
+    ghc-options: -threaded
+    build-depends:
+        base
+      , curriculum-vitae
+      , aeson
+      , bytestring
+      , containers
+      , effectful
+      , hedgehog
+      , hspec
+      , hspec-hedgehog
+      , text
+      , time
+      , uuid

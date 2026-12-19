@@ -1,0 +1,202 @@
+module Domain.Library (
+  Library (..),
+  emptyLibrary,
+  apply,
+  applyAll,
+  defaultRegister,
+  marksFor,
+  tagUses,
+  itemTags,
+  allItemRefs,
+) where
+
+import qualified Data.List as List
+import Data.Map.Strict (Map)
+import qualified Data.Map.Strict as Map
+
+import Types.Compose
+import Types.Core
+import Types.Events
+import Types.Id (Id)
+import Types.Import (SourceLink (..))
+
+-- The current state projection: the fold of every event in the log, in
+-- order. It is held in memory and rebuilt by replay at startup. The log in
+-- Postgres is the only durable copy of this data.
+data Library = Library
+  { libIdentity :: Identity
+  , libTags :: Map (Id Tag) Tag
+  , libRegisters :: Map (Id Register) Register
+  , libEntries :: Map (Id Entry) Entry
+  , libBullets :: Map (Id Bullet) Bullet
+  , libParagraphs :: Map (Id Paragraph) Paragraph
+  , libProfiles :: Map (Id Profile) Profile
+  , libTargets :: Map (Id Target) Target
+  , libMarks :: Map (Id Profile, Id Target) (Map ItemRef Mark)
+  , libLint :: [LintSetting]
+  , libLinks :: Map (Id Entry) SourceLink
+  }
+  deriving stock (Eq, Show)
+
+emptyLibrary :: Library
+emptyLibrary =
+  Library
+    { libIdentity = Identity "" []
+    , libTags = Map.empty
+    , libRegisters = Map.empty
+    , libEntries = Map.empty
+    , libBullets = Map.empty
+    , libParagraphs = Map.empty
+    , libProfiles = Map.empty
+    , libTargets = Map.empty
+    , libMarks = Map.empty
+    , libLint = []
+    , libLinks = Map.empty
+    }
+
+defaultRegister :: Library -> Maybe Register
+defaultRegister = List.find registerIsDefault . Map.elems . libRegisters
+
+marksFor :: Id Profile -> Id Target -> Library -> Map ItemRef Mark
+marksFor p t = Map.findWithDefault Map.empty (p, t) . libMarks
+
+itemTags :: Library -> ItemRef -> [Id Tag]
+itemTags lib = \case
+  EntryRef i -> maybe [] entryTags (Map.lookup i (libEntries lib))
+  BulletRef i -> maybe [] bulletTags (Map.lookup i (libBullets lib))
+  ParagraphRef i -> maybe [] paragraphTags (Map.lookup i (libParagraphs lib))
+
+allItemRefs :: Library -> [ItemRef]
+allItemRefs lib =
+  map EntryRef (Map.keys (libEntries lib))
+    <> map BulletRef (Map.keys (libBullets lib))
+    <> map ParagraphRef (Map.keys (libParagraphs lib))
+
+-- Every place a tag is referenced: items, Target weights and section
+-- queries. A tag with any use cannot be deleted, only merged.
+tagUses :: Id Tag -> Library -> Int
+tagUses t lib =
+  length (filter (elem t . itemTags lib) (allItemRefs lib))
+    + length (filter (any ((== t) . weightTag) . targetWeights) (Map.elems (libTargets lib)))
+    + length
+      [ ()
+      | p <- Map.elems (libProfiles lib)
+      , s <- profileSections p
+      , queryMentions t (sectionQuery s)
+      ]
+
+queryMentions :: Id Tag -> Query -> Bool
+queryMentions t = \case
+  QTrue -> False
+  QTag u -> u == t
+  QNamespace _ -> False
+  QAnd qs -> any (queryMentions t) qs
+  QOr qs -> any (queryMentions t) qs
+  QNot q -> queryMentions t q
+
+applyAll :: [DomainEvent] -> Library -> Library
+applyAll events lib = List.foldl' (flip apply) lib events
+
+-- Total. apply trusts that the event was accepted by Domain.Decide against
+-- the library it is applied to; replaying the log therefore never fails.
+apply :: DomainEvent -> Library -> Library
+apply event lib = case event of
+  IdentitySet i -> lib {libIdentity = i}
+  TagCreated t -> lib {libTags = Map.insert (tagId t) t (libTags lib)}
+  TagRenamed {eventTag = t, eventValue = v} ->
+    lib {libTags = Map.adjust (\tag -> tag {tagValue = v}) t (libTags lib)}
+  TagMerged {eventFrom = from, eventInto = into} ->
+    mergeTag from into lib
+  TagDeleted t -> lib {libTags = Map.delete t (libTags lib)}
+  RegisterSaved r -> lib {libRegisters = Map.insert (registerId r) r (libRegisters lib)}
+  RegisterDeleted r -> lib {libRegisters = Map.delete r (libRegisters lib)}
+  EntrySaved e -> lib {libEntries = Map.insert (entryId e) e (libEntries lib)}
+  EntryDeleted e ->
+    let bullets = maybe [] entryBullets (Map.lookup e (libEntries lib))
+        gone = EntryRef e : map BulletRef bullets
+     in dropMarks gone $
+          lib
+            { libEntries = Map.delete e (libEntries lib)
+            , libBullets = List.foldl' (flip Map.delete) (libBullets lib) bullets
+            , libLinks = Map.delete e (libLinks lib)
+            }
+  BulletSaved b ->
+    let isNew = Map.notMember (bulletId b) (libBullets lib)
+        append entry
+          | isNew = entry {entryBullets = entryBullets entry <> [bulletId b]}
+          | otherwise = entry
+     in lib
+          { libBullets = Map.insert (bulletId b) b (libBullets lib)
+          , libEntries = Map.adjust append (bulletEntry b) (libEntries lib)
+          }
+  BulletDeleted b ->
+    let owner = bulletEntry <$> Map.lookup b (libBullets lib)
+        remove entry = entry {entryBullets = filter (/= b) (entryBullets entry)}
+     in dropMarks [BulletRef b] $
+          lib
+            { libBullets = Map.delete b (libBullets lib)
+            , libEntries = maybe id (Map.adjust remove) owner (libEntries lib)
+            }
+  ParagraphSaved p -> lib {libParagraphs = Map.insert (paragraphId p) p (libParagraphs lib)}
+  ParagraphDeleted p ->
+    dropMarks [ParagraphRef p] lib {libParagraphs = Map.delete p (libParagraphs lib)}
+  ProfileSaved p -> lib {libProfiles = Map.insert (profileId p) p (libProfiles lib)}
+  ProfileDeleted p ->
+    lib
+      { libProfiles = Map.delete p (libProfiles lib)
+      , libMarks = Map.filterWithKey (\(p', _) _ -> p' /= p) (libMarks lib)
+      }
+  TargetSaved t -> lib {libTargets = Map.insert (targetId t) t (libTargets lib)}
+  TargetDeleted t ->
+    lib
+      { libTargets = Map.delete t (libTargets lib)
+      , libMarks = Map.filterWithKey (\(_, t') _ -> t' /= t) (libMarks lib)
+      }
+  MarkSet {eventProfile = p, eventTarget = t, eventItem = item, eventMark = mark} ->
+    let update marks = case mark of
+          Nothing -> Map.delete item marks
+          Just m -> Map.insert item m marks
+        updated = update (marksFor p t lib)
+     in lib
+          { libMarks =
+              if Map.null updated
+                then Map.delete (p, t) (libMarks lib)
+                else Map.insert (p, t) updated (libMarks lib)
+          }
+  LintConfigured settings -> lib {libLint = settings}
+  SourceLinked l -> lib {libLinks = Map.insert (linkEntry l) l (libLinks lib)}
+  SourceUnlinked e -> lib {libLinks = Map.delete e (libLinks lib)}
+
+dropMarks :: [ItemRef] -> Library -> Library
+dropMarks gone lib =
+  lib
+    { libMarks =
+        Map.filter (not . Map.null) $
+          Map.map (\marks -> List.foldl' (flip Map.delete) marks gone) (libMarks lib)
+    }
+
+-- Merging tag from into tag into: every reference to from becomes a
+-- reference to into, then from is removed. An item that carried both keeps
+-- one. A Target that weighted both keeps the weight of into.
+mergeTag :: Id Tag -> Id Tag -> Library -> Library
+mergeTag from into lib =
+  lib
+    { libTags = Map.delete from (libTags lib)
+    , libEntries = Map.map (\e -> e {entryTags = swapTags (entryTags e)}) (libEntries lib)
+    , libBullets = Map.map (\b -> b {bulletTags = swapTags (bulletTags b)}) (libBullets lib)
+    , libParagraphs = Map.map (\p -> p {paragraphTags = swapTags (paragraphTags p)}) (libParagraphs lib)
+    , libTargets = Map.map (\t -> t {targetWeights = swapWeights (targetWeights t)}) (libTargets lib)
+    , libProfiles = Map.map (\p -> p {profileSections = map swapSection (profileSections p)}) (libProfiles lib)
+    }
+  where
+    swapTags tags = List.nub (map (\t -> if t == from then into else t) tags)
+    swapWeights weights
+      | any ((== into) . weightTag) weights = filter ((/= from) . weightTag) weights
+      | otherwise = map (\w -> if weightTag w == from then w {weightTag = into} else w) weights
+    swapSection s = s {sectionQuery = swapQuery (sectionQuery s)}
+    swapQuery = \case
+      QTag t | t == from -> QTag into
+      QAnd qs -> QAnd (map swapQuery qs)
+      QOr qs -> QOr (map swapQuery qs)
+      QNot q -> QNot (swapQuery q)
+      q -> q

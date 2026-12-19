@@ -1,0 +1,330 @@
+module Domain.Decide (
+  Refusal (..),
+  refusalText,
+  decide,
+  decideAll,
+  seedEvents,
+  defaultLint,
+) where
+
+import qualified Data.List as List
+import qualified Data.Map.Strict as Map
+import Data.Text (Text)
+import qualified Data.Text as T
+
+import Domain.Library
+import Domain.Query (queryTags)
+import Types.Compose
+import Types.Core
+import Types.Events
+import Types.Id (Id)
+import Types.Import (SourceLink (..))
+
+-- One reason a command was refused, in words for the user.
+newtype Refusal = Refusal Text
+  deriving stock (Eq, Show)
+
+refusalText :: Refusal -> Text
+refusalText (Refusal t) = t
+
+-- The events that bring an empty log to a usable library: the default
+-- register and the default lint settings. They are appended once, at first
+-- start, without passing through decide, because decide refuses the
+-- creation of a default register.
+seedEvents :: Id Register -> [DomainEvent]
+seedEvents general =
+  [ RegisterSaved (Register general "general" True)
+  , LintConfigured defaultLint
+  ]
+
+defaultLint :: [LintSetting]
+defaultLint =
+  [ LintSetting (MaxLength 220) [LintBullets]
+  , LintSetting NoFirstPerson [LintBullets, LintDescriptions]
+  , LintSetting
+      ( StartsWithVerb
+          [ "built", "designed", "led", "wrote", "shipped", "ran", "created"
+          , "implemented", "maintained", "migrated", "reduced", "improved"
+          , "automated", "operated", "programmed", "managed", "delivered"
+          ]
+      )
+      [LintBullets]
+  , LintSetting (BannedWords ["synergy", "rockstar", "ninja", "passionate"]) [LintBullets, LintDescriptions, LintParagraphs]
+  ]
+
+-- Accept a batch of commands in order, each against the library the
+-- previous ones produced. The batch is all or nothing.
+decideAll :: [Template] -> Library -> [DomainEvent] -> Either [Refusal] Library
+decideAll templates = go
+  where
+    go lib [] = Right lib
+    go lib (e : es) = case decide templates lib e of
+      [] -> go (apply e lib) es
+      refusals -> Left refusals
+
+-- The refusals for one command against one library. An empty list means the
+-- command is accepted and becomes an event.
+decide :: [Template] -> Library -> DomainEvent -> [Refusal]
+decide templates lib = \case
+  IdentitySet i ->
+    concat
+      [ check (all (filled . contactLabel) (identityContacts i)) "Every contact line needs a label."
+      , check (all (filled . contactValue) (identityContacts i)) "Every contact line needs a value."
+      ]
+  TagCreated t ->
+    concat
+      [ check (Map.notMember (tagId t) (libTags lib)) "A tag with this id already exists."
+      , tagValueChecks (tagId t) (tagNamespace t) (tagValue t)
+      ]
+  TagRenamed {eventTag = t, eventValue = v} ->
+    case Map.lookup t (libTags lib) of
+      Nothing -> refuse "The tag does not exist."
+      Just tag -> tagValueChecks t (tagNamespace tag) v
+  TagMerged {eventFrom = from, eventInto = into} ->
+    concat
+      [ check (Map.member from (libTags lib)) "The tag to merge does not exist."
+      , check (Map.member into (libTags lib)) "The tag to merge into does not exist."
+      , check (from /= into) "A tag cannot be merged into itself."
+      ]
+  TagDeleted t ->
+    case Map.lookup t (libTags lib) of
+      Nothing -> refuse "The tag does not exist."
+      Just tag ->
+        let uses = tagUses t lib
+         in check
+              (uses == 0)
+              ( "The tag "
+                  <> tagLabel tag
+                  <> " is used in "
+                  <> T.pack (show uses)
+                  <> " places. Merge it into another tag instead."
+              )
+  RegisterSaved r ->
+    let existing = Map.lookup (registerId r) (libRegisters lib)
+        others = filter ((/= registerId r) . registerId) (Map.elems (libRegisters lib))
+     in concat
+          [ check (trimmed (registerName r)) "A register needs a name with no surrounding spaces."
+          , check
+              (all ((/= T.toLower (registerName r)) . T.toLower . registerName) others)
+              "Another register already has this name."
+          , check
+              (registerIsDefault r == maybe False registerIsDefault existing)
+              "The default register is fixed. A register cannot become or stop being the default."
+          ]
+  RegisterDeleted r ->
+    case Map.lookup r (libRegisters lib) of
+      Nothing -> refuse "The register does not exist."
+      Just register ->
+        concat
+          [ check (not (registerIsDefault register)) "The default register cannot be deleted."
+          , check (not (registerUsed r)) "The register is used by a variant or a target. Remove those uses first."
+          ]
+  EntrySaved e ->
+    let existing = Map.lookup (entryId e) (libEntries lib)
+        bulletsBefore = maybe [] entryBullets existing
+     in concat
+          [ check (filled (entryTitle e)) "An entry needs a title."
+          , optionalText "organisation" (entryOrganisation e)
+          , optionalText "location" (entryLocation e)
+          , optionalText "URL" (entryUrl e)
+          , dateChecks (entryDates e)
+          , tagChecks (entryTags e)
+          , variantChecks True (entryDescription e)
+          , check
+              (List.sort (entryBullets e) == List.sort bulletsBefore)
+              "Saving an entry may reorder its bullets but cannot add or remove them."
+          ]
+  EntryDeleted e ->
+    check (Map.member e (libEntries lib)) "The entry does not exist."
+  BulletSaved b ->
+    concat
+      [ check (Map.member (bulletEntry b) (libEntries lib)) "The bullet's entry does not exist."
+      , check
+          (maybe True ((== bulletEntry b) . bulletEntry) (Map.lookup (bulletId b) (libBullets lib)))
+          "A bullet cannot move to another entry."
+      , tagChecks (bulletTags b)
+      , variantChecks False (bulletText b)
+      ]
+  BulletDeleted b ->
+    check (Map.member b (libBullets lib)) "The bullet does not exist."
+  ParagraphSaved p ->
+    concat
+      [ check (filled (paragraphLabel p)) "A paragraph needs a label."
+      , tagChecks (paragraphTags p)
+      , variantChecks False (paragraphText p)
+      ]
+  ParagraphDeleted p ->
+    check (Map.member p (libParagraphs lib)) "The paragraph does not exist."
+  ProfileSaved p ->
+    let sections = profileSections p
+        template = List.find ((== profileTemplate p) . templateId) templates
+     in concat
+          [ check (filled (profileName p)) "A profile needs a name."
+          , check
+              (maybe True ((== profileDocument p) . profileDocument) (Map.lookup (profileId p) (libProfiles lib)))
+              "A profile cannot change between resume and cover letter."
+          , case template of
+              Nothing -> refuse "The template does not exist."
+              Just t ->
+                check
+                  (profileDocument p `elem` templateDocuments t)
+                  "The template does not support this kind of document."
+          , check (distinct (map sectionId sections)) "Two sections share an id."
+          , concatMap (sectionChecks (profileDocument p)) sections
+          ]
+  ProfileDeleted p ->
+    check (Map.member p (libProfiles lib)) "The profile does not exist."
+  TargetSaved t ->
+    let chain = targetFallback t
+        preferredIsDefault = fmap registerId (defaultRegister lib) == Just (targetRegister t)
+     in concat
+          [ check (filled (targetName t)) "A target needs a name."
+          , check (all (\w -> Map.member (weightTag w) (libTags lib)) (targetWeights t)) "A weight names a tag that does not exist."
+          , check (distinct (map weightTag (targetWeights t))) "A tag is weighted twice."
+          , check (Map.member (targetRegister t) (libRegisters lib)) "The preferred register does not exist."
+          , check (all (`Map.member` libRegisters lib) chain) "The fallback chain names a register that does not exist."
+          , check (distinct chain) "The fallback chain repeats a register."
+          , check
+              (fmap registerId (defaultRegister lib) == lastOf chain)
+              "The fallback chain must end in the default register."
+          , check
+              (preferredIsDefault || targetRegister t `notElem` chain)
+              "The preferred register must not also be in the fallback chain."
+          ]
+  TargetDeleted t ->
+    check (Map.member t (libTargets lib)) "The target does not exist."
+  MarkSet {eventProfile = p, eventTarget = t, eventItem = item} ->
+    case Map.lookup p (libProfiles lib) of
+      Nothing -> refuse "The profile does not exist."
+      Just profile ->
+        concat
+          [ check (Map.member t (libTargets lib)) "The target does not exist."
+          , case (item, profileDocument profile) of
+              (EntryRef e, Resume) -> check (Map.member e (libEntries lib)) "The entry does not exist."
+              (BulletRef b, Resume) -> check (Map.member b (libBullets lib)) "The bullet does not exist."
+              (ParagraphRef g, CoverLetter) -> check (Map.member g (libParagraphs lib)) "The paragraph does not exist."
+              (ParagraphRef _, Resume) -> refuse "A paragraph cannot be pinned or excluded in a resume."
+              (_, CoverLetter) -> refuse "Only paragraphs can be pinned or excluded in a cover letter."
+          ]
+  LintConfigured settings ->
+    concatMap lintChecks settings
+  SourceLinked l ->
+    concat
+      [ check (Map.member (linkEntry l) (libEntries lib)) "The entry does not exist."
+      , check
+          ( not
+              ( any
+                  (\o -> linkEntry o /= linkEntry l && linkAdapter o == linkAdapter l && linkSourceId o == linkSourceId l)
+                  (Map.elems (libLinks lib))
+              )
+          )
+          "Another entry is already linked to this source record."
+      ]
+  SourceUnlinked e ->
+    check (Map.member e (libLinks lib)) "The entry has no source link."
+  where
+    tagValueChecks self namespace value =
+      concat
+        [ check (trimmed value) "A tag needs a value with no surrounding spaces."
+        , check
+            ( not
+                ( any
+                    (\o -> tagId o /= self && tagNamespace o == namespace && T.toLower (tagValue o) == T.toLower value)
+                    (Map.elems (libTags lib))
+                )
+            )
+            "That tag already exists in this namespace."
+        ]
+
+    tagChecks tags =
+      concat
+        [ check (all (`Map.member` libTags lib) tags) "An item names a tag that does not exist. Create the tag first."
+        , check (distinct tags) "An item lists a tag twice."
+        ]
+
+    -- Exactly one variant in the default register, at most one in each
+    -- other register, no empty text. An entry description is the one place
+    -- the default text may be empty: an entry may have no description.
+    variantChecks allowEmptyDefault variants =
+      let registers = map variantRegister variants
+          isDefault v = fmap registerId (defaultRegister lib) == Just (variantRegister v)
+          defaults = filter isDefault variants
+          others = filter (not . isDefault) variants
+       in concat
+            [ check (all (`Map.member` libRegisters lib) registers) "A variant names a register that does not exist."
+            , check (distinct registers) "An item has two variants in one register."
+            , check (length defaults == 1) "An item needs exactly one variant in the default register."
+            , check (allowEmptyDefault || all (filled . variantText) defaults) "The default register text is empty."
+            , check (all (filled . variantText) others) "A variant outside the default register is empty. Remove it instead."
+            ]
+
+    dateChecks = \case
+      Undated -> []
+      Dated start end ->
+        concat
+          [ monthCheck start
+          , case end of
+              Present -> []
+              Until finish ->
+                monthCheck finish
+                  <> check (finish >= start) "The end of a date range must not come before its start."
+          ]
+
+    monthCheck ym =
+      check (ymMonth ym >= 1 && ymMonth ym <= 12 && ymYear ym >= 1900 && ymYear ym <= 2200) "A date needs a month from 1 to 12 and a plausible year."
+
+    sectionChecks document s =
+      concat
+        [ check (filled (sectionHeading s)) "A section needs a heading."
+        , check (sectionMaxEntries s >= 1) "A section must allow at least one entry."
+        , check (sectionMaxBullets s >= 0) "The bullet limit cannot be negative."
+        , check (all (`Map.member` libTags lib) (queryTags (sectionQuery s))) "A section query names a tag that does not exist."
+        , case (sectionBinding s, document) of
+            (BindEntries kinds, Resume) ->
+              check (not (null kinds)) "A resume section must bind at least one entry kind."
+                <> check (distinct kinds) "A section lists an entry kind twice."
+            (BindParagraphs, CoverLetter) -> []
+            (BindParagraphs, Resume) -> refuse "A resume section cannot bind paragraphs."
+            (BindEntries _, CoverLetter) -> refuse "A cover letter section cannot bind entries."
+        ]
+
+    lintChecks setting =
+      concat
+        [ check (not (null (lintScopes setting))) "A lint rule must apply to something."
+        , check (distinct (lintScopes setting)) "A lint rule lists a scope twice."
+        , case lintRule setting of
+            MaxLength n -> check (n > 0) "A maximum length must be positive."
+            StartsWithVerb verbs -> check (not (null verbs) && all filled verbs) "The verb list must hold at least one word and no empty ones."
+            NoFirstPerson -> []
+            BannedWords ws -> check (not (null ws) && all filled ws) "The banned word list must hold at least one word and no empty ones."
+        ]
+
+    registerUsed r =
+      let variants =
+            concatMap entryDescription (Map.elems (libEntries lib))
+              <> concatMap bulletText (Map.elems (libBullets lib))
+              <> concatMap paragraphText (Map.elems (libParagraphs lib))
+          inTarget t = targetRegister t == r || r `elem` targetFallback t
+       in any ((== r) . variantRegister) variants || any inTarget (Map.elems (libTargets lib))
+
+    optionalText name value =
+      check (maybe True filled value) ("The " <> name <> " is present but empty. Leave it out instead.")
+
+refuse :: Text -> [Refusal]
+refuse t = [Refusal t]
+
+check :: Bool -> Text -> [Refusal]
+check ok t = if ok then [] else refuse t
+
+filled :: Text -> Bool
+filled = not . T.null . T.strip
+
+trimmed :: Text -> Bool
+trimmed t = filled t && T.strip t == t
+
+distinct :: (Ord a) => [a] -> Bool
+distinct xs = length (List.nub (List.sort xs)) == length xs
+
+lastOf :: [a] -> Maybe a
+lastOf = List.foldl' (\_ x -> Just x) Nothing
+
