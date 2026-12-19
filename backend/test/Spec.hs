@@ -3,6 +3,7 @@ module Main (main) where
 import Test.Hspec
 
 import qualified Test.DecideSpec
+import qualified Test.ImdbPasteSpec
 import qualified Test.ImportSpec
 import qualified Test.MachineSpec
 import qualified Test.QuerySpec
@@ -18,4 +19,5 @@ main = hspec $ do
   describe "State.ApplicationMachine" Test.MachineSpec.spec
   describe "Domain.Token" Test.TokenSpec.spec
   describe "Import" Test.ImportSpec.spec
+  describe "Adapter.ImdbPaste" Test.ImdbPasteSpec.spec
   describe "Wire format" Test.WireSpec.spec

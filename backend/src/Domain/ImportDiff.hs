@@ -4,10 +4,12 @@ module Domain.ImportDiff (
   diffFields,
   needsReview,
   viewCandidate,
+  similarEntries,
   acceptEvents,
   applyDiffEvents,
 ) where
 
+import Data.Char (isAlphaNum)
 import qualified Data.List as List
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe)
@@ -111,6 +113,9 @@ viewCandidate lib staged =
         ]
     , candidateStatus = stagedStatus staged
     , candidateMatch = match
+    , candidateSimilar = case match of
+        NewItem -> similarEntries lib (stagedKind staged) (stagedFields staged)
+        LinkedItem {} -> []
     }
   where
     matches namespace value t = tagNamespace t == namespace && T.toLower (tagValue t) == T.toLower value
@@ -122,6 +127,42 @@ viewCandidate lib staged =
       _ -> case stagedMergeTarget staged >>= (`Map.lookup` libEntries lib) of
         Just e -> LinkedItem (entryId e) (diffFields Nothing (currentFields lib e) (stagedFields staged))
         Nothing -> NewItem
+
+-- Entries that may be the same thing as an incoming record, so a credit
+-- that arrives from two sources is seen before it is accepted twice. Same
+-- kind, the same title with case, spaces and punctuation ignored, and
+-- dates whose years overlap or that are undated on either side. In title
+-- order, then by id, so the answer does not depend on map order.
+similarEntries :: Library -> EntryKind -> ImportedFields -> [SimilarEntry]
+similarEntries lib kind incoming =
+  [ SimilarEntry
+      { similarEntry = entryId e
+      , similarTitle = entryTitle e
+      , similarDates = entryDates e
+      , similarLinkedTo = linkAdapter <$> Map.lookup (entryId e) (libLinks lib)
+      }
+  | e <- List.sortOn (\x -> (entryTitle x, entryId x)) (Map.elems (libEntries lib))
+  , entryKind e == kind
+  , squash (entryTitle e) == squash (importedTitle incoming)
+  , yearsOverlap (entryDates e) (importedDates incoming)
+  ]
+  where
+    squash = T.toLower . T.filter isAlphaNum
+
+yearsOverlap :: DateRange -> DateRange -> Bool
+yearsOverlap a b = case (span' a, span' b) of
+  (Just (s1, e1), Just (s2, e2)) -> s1 <= e2 && s2 <= e1
+  _ -> True
+  where
+    span' = \case
+      Undated -> Nothing
+      Dated start end ->
+        Just
+          ( ymYear start
+          , case end of
+              Present -> maxBound
+              Until finish -> max (ymYear start) (ymYear finish)
+          )
 
 -- The events that turn an accepted candidate into an Entry with Bullets and
 -- a source link. fields is what the user accepted, which may differ from

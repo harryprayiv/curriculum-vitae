@@ -15,6 +15,7 @@ import Network.HTTP.Client (Manager)
 
 import qualified Adapter.GitHub as GitHub
 import qualified Adapter.Imdb as Imdb
+import qualified Adapter.ImdbPaste as ImdbPaste
 import qualified Adapter.Tmdb as Tmdb
 import Types.Import (RawRecord, SourceSpec (..))
 
@@ -45,6 +46,7 @@ runSourceFetchIO manager secrets = interpret $ \_ -> \case
         Nothing -> pure (Left "No TMDb API key is configured.")
         Just key -> Tmdb.fetch manager key person
       ImdbFilesSource name principals basics -> Imdb.fetch name (T.unpack principals) (T.unpack basics)
+      ImdbPasteSource pasted -> pure (ImdbPaste.readPaste pasted)
     pure $ case outcome of
       Left (err :: SomeException) -> Left ("The source could not be read: " <> T.pack (show err))
       Right result -> result

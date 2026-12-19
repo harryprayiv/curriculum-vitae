@@ -2,6 +2,7 @@ module UI.Field
   ( textField
   , commitField
   , areaField
+  , tallAreaField
   , intField
   , checkField
   , selectField
@@ -49,10 +50,14 @@ commitField label initial onCommit =
     [ D.input [ DA.xtype_ "text", DA.value_ initial, DL.valueOn_ DL.change onCommit ] [] ]
 
 areaField :: String -> String -> (String -> Effect Unit) -> Nut
-areaField label initial onChange =
+areaField = tallAreaField 3
+
+-- A text area of the given height in rows.
+tallAreaField :: Int -> String -> String -> (String -> Effect Unit) -> Nut
+tallAreaField rows label initial onChange =
   labelled label
     [ D.textarea
-        [ DA.rows_ "3"
+        [ DA.rows_ (show rows)
         , DL.input_ \event ->
             for_ (target event >>= TextArea.fromEventTarget) (TextArea.value >=> onChange)
         ]

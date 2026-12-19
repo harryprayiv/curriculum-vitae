@@ -31,7 +31,11 @@ runImport ::
 runImport spec = do
   fetched <- fetchRecords spec
   case fetched of
-    Left reason -> pure (Left (Upstream reason))
+    -- A paste the user sent is refused as input. Every other adapter
+    -- reads a remote service or files, and its failure is upstream.
+    Left reason -> pure . Left $ case spec of
+      ImdbPasteSource {} -> Refused [reason]
+      _ -> Upstream reason
     Right records -> do
       (_, lib) <- readLibrary
       run <- nextId

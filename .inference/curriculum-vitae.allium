@@ -454,13 +454,16 @@ entity StatusChange {
 -- Where records come from. The pipeline is the same for every adapter:
 -- Source, ImportRun, StagedCandidate, Decision.
 entity Source {
-    adapter: github | tmdb | imdb
+    adapter: github | tmdb | imdb | imdb_paste
     github_user: String when adapter = github
     include_forks: Boolean when adapter = github
     tmdb_person: Integer when adapter = tmdb
     imdb_name: String when adapter = imdb
     principals_path: String when adapter = imdb
     basics_path: String when adapter = imdb
+    -- The credits section of the user's own IMDb page, copied in a browser
+    -- and pasted into the import form (D40).
+    pasted_text: String when adapter = imdb_paste
 }
 
 entity ImportRun {
@@ -486,6 +489,12 @@ entity StagedCandidate {
 
     existing_link: SourceLinks where adapter = this.adapter and source_id = this.source_id
     linked_entry: existing_link.entry ?? merge_target
+
+    -- Entries that may already hold this record, shown when the candidate
+    -- is not linked (D43).
+    similar: Entries where kind = this.kind
+                       and squash(title) = squash(this.fields.title)
+                       and years_overlap(dates, this.fields.dates)
 
     transitions status {
         staged -> accepted
@@ -1082,6 +1091,13 @@ rule StageRecord {
 --   conflict        all three differ, or there is no synced baseline and
 --                   current differs from incoming
 -- Bullets are created on the first accept and are not compared (D26).
+--
+-- Helpers for StagedCandidate.similar (D43).
+--   squash(t)            t in lower case with every character that is not
+--                        a letter or a digit removed
+--   years_overlap(a, b)  true when either range is undated; otherwise the
+--                        spans from start year to end year overlap, where
+--                        a range ending at present has no last year
 
 rule AcceptCandidate {
     when: UserDecides(candidate, accept, fields, tags)
@@ -1171,6 +1187,55 @@ rule RejectCandidate {
 -- scraped. Both map to kind credit; the mappings are in Adapter.Tmdb and
 -- Adapter.Imdb. The IMDb datasets carry years only, so a year maps to
 -- January of that year (D28).
+--
+-- imdb_paste reads text the user copied from their own IMDb credits page
+-- (D40). The text is blocks separated by blank lines. Page furniture lines
+-- ("Credits", "Collapse below") are dropped. A block may open with a
+-- section heading from a closed list ("Camera and Electrical Department",
+-- "Cinematographer", ...), optionally followed by a count such as
+-- "(22 credits)". A heading is taken only when the lines after it read as
+-- a credit; otherwise the block is read whole as a credit in the current
+-- section, so a title that matches a heading still imports. A credit is,
+-- in order, with bracketed lines optional:
+--   [poster caption]  the title, or "Names in Title", either with an
+--                     optional trailing parenthesis such as "(2023)"
+--   title             never a rating, title type, year, status or count
+--   [rating]          one decimal, at most 10
+--   [title type]      from a closed list ("TV Series", "Short", ...)
+--   jobs              one line
+--   [years]           "2023", "2019-2020" with a hyphen or an en dash, or
+--                     "2024-" for a span still open
+--   [status]          from a closed list ("Post-production", ...)
+--   [episodes]        "9 episodes" or "1 episode"
+-- Any block that does not fit is an error naming its line, and one error
+-- refuses the whole paste with every error listed; nothing is staged
+-- (D41). The refusal is an input refusal, not an upstream failure.
+--
+-- IMDb glues several jobs into one line with no separator ("lighting
+-- technicianrigging electrician"). The line is cut wherever a job from a
+-- closed list starts right after a letter, a digit or ")". Only the jobs
+-- after the first need to be on the list. Two glued jobs that are both
+-- missing from the list stay one job, which the review screen shows for
+-- the user to correct (D42).
+--
+--   source_id      "<section> / <title>"; when two credits in one paste
+--                  share that, " / <years>" is added, then " / <n>" in
+--                  paste order if they still collide
+--   kind           credit
+--   title          the title line
+--   url            none; copied text carries no links
+--   dates          January of the first year until January of the last
+--                  (D28); until present for an open span; undated without
+--                  a year line
+--   description    the jobs as IMDb writes them, joined by ", ", then the
+--                  episode count and the lower-cased status in parentheses
+--   proposed tags  role:<job without its ": note" or "(note)", lower case>
+--                  for each job; industry:television for TV series, TV mini
+--                  series, TV specials, TV shorts, TV episodes and TV pilots,
+--                  industry:games for video games, industry:podcast for
+--                  podcasts, industry:film otherwise
+--   raw            line, section, title, title type, jobs, years, status
+--                  and episodes as read
 
 ----------------------------------------------------------------------
 -- Coverage
@@ -1430,6 +1495,10 @@ surface ImportScreen {
     @guidance
         -- In a diff, fields in state source_changed start ticked and
         -- fields in state conflict start unticked.
+        -- A candidate that is not linked lists its similar entries. An
+        -- unlinked one offers merge_into that entry; a linked one says it
+        -- cannot take a merge (D25), so the choice is reject or accept
+        -- both (D43).
 }
 
 surface CoverageScreen {
@@ -1611,3 +1680,21 @@ open question "Should re-import compare bullets? Options under discussion: no (n
 --     resets and that a token raises the limit; any other refusal carries
 --     GitHub's own message. In the dev shell, cv-run passes .dev/github-token
 --     as CV_GITHUB_TOKEN_FILE when that file exists.
+-- D40 IMDb credits below the principal billing (every department credit,
+--     such as electrical, grip and camera) are not in the non-commercial
+--     datasets, and IMDb's terms forbid scraping its site. The user copies
+--     the credits section of their own page in a browser and pastes it;
+--     no program reads IMDb. The imdb dataset adapter stays for the
+--     principal credits it does carry.
+-- D41 A paste is read whole or refused whole. A partial import would leave
+--     the user to work out which credits are missing; a refusal lists
+--     every block it could not read, by line number.
+-- D42 Glued jobs are split at the start of a known job and nowhere else,
+--     so a job with spaces in it ("rigging electric gang boss") is never
+--     split, and a miss leaves one visible job to correct rather than an
+--     invented split.
+-- D43 Similar entries are computed for every adapter, not only the paste,
+--     because the same credit can arrive from the dataset adapter, TMDb
+--     and a paste. Title comparison ignores case, spaces and punctuation;
+--     years must overlap unless either side is undated. Similarity is a
+--     hint on the review screen and never decides anything by itself.

@@ -64,12 +64,14 @@ data SourceSpec
   = GitHubSource { githubUser :: String, githubIncludeForks :: Boolean }
   | TmdbSource { tmdbPersonId :: Int }
   | ImdbFilesSource { imdbNameId :: String, imdbPrincipalsPath :: String, imdbBasicsPath :: String }
+  | ImdbPasteSource { imdbPasteText :: String }
 
 instance ReadForeign SourceSpec where
   readImpl f = tagOf f >>= case _ of
     "GitHubSource" -> GitHubSource <$> readImpl f
     "TmdbSource" -> TmdbSource <$> readImpl f
     "ImdbFilesSource" -> ImdbFilesSource <$> readImpl f
+    "ImdbPasteSource" -> ImdbPasteSource <$> readImpl f
     other -> unknownTag "SourceSpec" other
 
 instance WriteForeign SourceSpec where
@@ -77,6 +79,7 @@ instance WriteForeign SourceSpec where
     GitHubSource r -> taggedRecord "GitHubSource" r
     TmdbSource r -> taggedRecord "TmdbSource" r
     ImdbFilesSource r -> taggedRecord "ImdbFilesSource" r
+    ImdbPasteSource r -> taggedRecord "ImdbPasteSource" r
 
 type ProposedTag =
   { proposedNamespace :: Namespace
@@ -126,6 +129,16 @@ instance ReadForeign CandidateStatus where
     , Tuple "CandidateRejected" CandidateRejected
     ]
 
+-- An entry that may be the same thing as a new candidate. similarLinkedTo
+-- names the adapter the entry is already linked to; such an entry cannot
+-- take a merge.
+type SimilarEntry =
+  { similarEntry :: Id EntryT
+  , similarTitle :: String
+  , similarDates :: DateRange
+  , similarLinkedTo :: Maybe String
+  }
+
 -- The import candidate as the review screen receives it.
 type Candidate =
   { candidateId :: Id CandidateT
@@ -137,6 +150,7 @@ type Candidate =
   , candidateTags :: Array ProposedTag
   , candidateStatus :: CandidateStatus
   , candidateMatch :: CandidateMatch
+  , candidateSimilar :: Array SimilarEntry
   }
 
 data Decision

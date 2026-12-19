@@ -21,7 +21,7 @@ import Types.Api (LibraryView)
 import Types.Core (entryKindName, namespaceLabel, unId)
 import Types.Events (Command(..))
 import Types.Import (Candidate, CandidateMatch(..), Decision(..), DiffState(..), FieldDiff, ImportField, ImportedFields, SourceSpec(..), importFieldLabel)
-import UI.Field (button, checkField, dangerButton, selectField, smallButton, textField)
+import UI.Field (button, checkField, dangerButton, selectField, smallButton, tallAreaField, textField)
 import UI.Shell as Shell
 import Utils.Format (formatDates)
 import Utils.Hot (newHot)
@@ -35,6 +35,7 @@ type Form =
   , imdbName :: String
   , principals :: String
   , basics :: String
+  , pasted :: String
   }
 
 -- Import: run an adapter, then decide each staged candidate. Running an
@@ -42,7 +43,7 @@ type Form =
 page :: Store -> Effect Nut
 page store = do
   form <- newHot
-    ( { adapter: "github", githubUser: "", includeForks: false, tmdbPerson: "", imdbName: "", principals: "", basics: "" } :: Form
+    ( { adapter: "github", githubUser: "", includeForks: false, tmdbPerson: "", imdbName: "", principals: "", basics: "", pasted: "" } :: Form
     )
   staged <- newHot ({ candidates: [], library: Nothing } :: { candidates :: Array Candidate, library :: Maybe LibraryView })
   -- What the user typed over a candidate's fields, and which diff fields
@@ -73,6 +74,7 @@ page store = do
           ( ImdbFilesSource
               { imdbNameId: trim f.imdbName, imdbPrincipalsPath: trim f.principals, imdbBasicsPath: trim f.basics }
           )
+      "imdb-paste" | trim f.pasted /= "" -> Just (ImdbPasteSource { imdbPasteText: f.pasted })
       _ -> Nothing
 
     run = do
@@ -115,6 +117,28 @@ page store = do
         [ TagCreated { tagId, tagNamespace: proposed.proposedNamespace, tagValue: proposed.proposedValue } ]
         reload
 
+    -- Entries that may already hold this credit, from another source or
+    -- from an earlier accept. An unlinked one can take a merge; a linked
+    -- one cannot, so the choice is to reject this candidate or keep both.
+    similar :: Candidate -> Nut
+    similar c =
+      if null c.candidateSimilar then text_ ""
+      else
+        D.div_
+          ( c.candidateSimilar <#> \s ->
+              Shell.row
+                ( [ Shell.muted ("Possibly already in the library: " <> s.similarTitle <> " (" <> formatDates s.similarDates <> ").") ]
+                    <> case s.similarLinkedTo of
+                      Nothing -> [ smallButton "Merge into it" (decide c (MergeInto { mergeEntry: s.similarEntry })) ]
+                      Just adapter ->
+                        [ Shell.muted
+                            ( "It is linked to the " <> adapter
+                                <> " source, so it cannot be merged into. Reject this candidate to keep one entry, or accept it to keep both."
+                            )
+                        ]
+                )
+          )
+
     card :: LibraryView -> Candidate -> Nut
     card library c =
       Shell.card
@@ -139,6 +163,7 @@ page store = do
                             ("Create tag " <> namespaceLabel t.proposedNamespace <> ":" <> t.proposedValue)
                             (createTag t)
                     )
+                , similar c
                 , Shell.muted "Accepting attaches the tags that exist. A proposed tag that does not exist is only attached after you create it."
                 , Shell.row
                     [ button "Accept as a new entry"
@@ -203,6 +228,7 @@ page store = do
                     [ { value: "github", label: "GitHub repositories" }
                     , { value: "tmdb", label: "TMDb credits" }
                     , { value: "imdb", label: "IMDb dataset files" }
+                    , { value: "imdb-paste", label: "IMDb credits, copied and pasted" }
                     ]
                     f.adapter
                     (\a -> form.read >>= \current -> form.push current { adapter = a })
@@ -213,6 +239,12 @@ page store = do
                       [ textField "IMDb name id (nm...)" f.imdbName (\t -> edit (_ { imdbName = t }))
                       , textField "Path to title.principals.tsv on the server" f.principals (\t -> edit (_ { principals = t }))
                       , textField "Path to title.basics.tsv on the server" f.basics (\t -> edit (_ { basics = t }))
+                      ]
+                    "imdb-paste" ->
+                      [ tallAreaField 16
+                          "Your credits, copied from your IMDb page from the first section heading to the last credit"
+                          f.pasted
+                          (\t -> edit (_ { pasted = t }))
                       ]
                     _ ->
                       [ textField "GitHub user" f.githubUser (\t -> edit (_ { githubUser = t }))

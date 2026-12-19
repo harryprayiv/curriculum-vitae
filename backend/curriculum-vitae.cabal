@@ -29,6 +29,7 @@ library
         API.MediaTypes
         Adapter.GitHub
         Adapter.Imdb
+        Adapter.ImdbPaste
         Adapter.Tmdb
         App
         Config
@@ -128,6 +129,8 @@ test-suite curriculum-vitae-tests
     other-modules:
         Fixture
         Test.DecideSpec
+        Test.ImdbPasteFixture
+        Test.ImdbPasteSpec
         Test.ImportSpec
         Test.MachineSpec
         Test.QuerySpec

@@ -10,6 +10,7 @@ module Types.Import (
   FieldDiff (..),
   CandidateMatch (..),
   CandidateStatus (..),
+  SimilarEntry (..),
   StagedCandidate (..),
   Candidate (..),
   Decision (..),
@@ -72,6 +73,7 @@ data SourceSpec
   = GitHubSource {githubUser :: Text, githubIncludeForks :: Bool}
   | TmdbSource {tmdbPersonId :: Int}
   | ImdbFilesSource {imdbNameId :: Text, imdbPrincipalsPath :: Text, imdbBasicsPath :: Text}
+  | ImdbPasteSource {imdbPasteText :: Text}
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
@@ -80,6 +82,7 @@ sourceAdapter = \case
   GitHubSource {} -> "github"
   TmdbSource {} -> "tmdb"
   ImdbFilesSource {} -> "imdb"
+  ImdbPasteSource {} -> "imdb-paste"
 
 -- One record as an adapter mapped it, before staging.
 data RawRecord = RawRecord
@@ -133,6 +136,19 @@ data CandidateStatus
   deriving stock (Eq, Ord, Show, Read, Enum, Bounded, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
+-- An Entry that may be the same thing as a new candidate: same kind, the
+-- same title once case, spaces and punctuation are ignored, and dates that
+-- overlap or are missing on either side. similarLinkedTo names the adapter
+-- the Entry is already linked to; such an Entry cannot take a merge (D25).
+data SimilarEntry = SimilarEntry
+  { similarEntry :: Id Entry
+  , similarTitle :: Text
+  , similarDates :: DateRange
+  , similarLinkedTo :: Maybe Text
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
 -- The stored row. stagedMergeTarget is set when the user chose to merge the
 -- candidate into an existing entry and has not yet reviewed the diff.
 data StagedCandidate = StagedCandidate
@@ -150,7 +166,8 @@ data StagedCandidate = StagedCandidate
   deriving stock (Eq, Show)
 
 -- The import candidate as the review screen sees it: the stored row plus
--- what the current library says about it.
+-- what the current library says about it. candidateSimilar is filled only
+-- for a candidate that is not linked to an Entry.
 data Candidate = Candidate
   { candidateId :: Id Candidate
   , candidateRun :: Id ImportRun
@@ -161,6 +178,7 @@ data Candidate = Candidate
   , candidateTags :: [ProposedTag]
   , candidateStatus :: CandidateStatus
   , candidateMatch :: CandidateMatch
+  , candidateSimilar :: [SimilarEntry]
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
