@@ -45,10 +45,11 @@ instance RenderableVertices AppVertex where
 
 -- The legal transitions, checked by the compiler: an action that tried to
 -- move Offer to Sent would not type check. Every vertex may stay where it
--- is, which is what a refused command does.
+-- is, which is what a refused command does. Drafted may go straight to
+-- Withdrawn, so a practice draft can be closed without ever being sent.
 type AppTopology =
   'Topology
-    '[ '( 'VDrafted, '[ 'VDrafted, 'VSent])
+    '[ '( 'VDrafted, '[ 'VDrafted, 'VSent, 'VWithdrawn])
      , '( 'VSent, '[ 'VSent, 'VInterviewing, 'VRejected, 'VWithdrawn])
      , '( 'VInterviewing, '[ 'VInterviewing, 'VOffer, 'VRejected, 'VWithdrawn])
      , '( 'VOffer, '[ 'VOffer])
@@ -98,7 +99,8 @@ action st@(DraftedState hasResume) = \case
   MarkSent
     | hasResume -> pureResult (Moved Drafted Sent) SentState
     | otherwise -> stay st "An application cannot be sent without an attached resume snapshot."
-  _ -> stay st "A drafted application can only be sent."
+  Withdraw -> pureResult (Moved Drafted Withdrawn) WithdrawnState
+  _ -> stay st "A drafted application can only be sent or withdrawn."
 action st@SentState = \case
   StartInterviewing -> pureResult (Moved Sent Interviewing) InterviewingState
   MarkRejected -> pureResult (Moved Sent Rejected) RejectedState

@@ -2,6 +2,7 @@ module Test.WireSpec (spec) where
 
 import Data.Aeson (FromJSON, ToJSON, Value, decode, encode, toJSON)
 import qualified Data.ByteString.Lazy as LBS
+import Data.Time (fromGregorian)
 import Test.Hspec
 
 import Fixture
@@ -53,6 +54,12 @@ spec = do
     ApplyDiff [FieldTitle] `is` "{\"tag\":\"ApplyDiff\",\"applyFields\":[\"FieldTitle\"]}"
     NewItem `is` "{\"tag\":\"NewItem\"}"
     GitHubSource "harryprayiv" False `is` "{\"tag\":\"GitHubSource\",\"githubUser\":\"harryprayiv\",\"githubIncludeForks\":false}"
+  it "drafts and recipients" $
+    Draft (uid 1) (uid 2) emptyOverride (Just (Recipient "Tweag" "Engineer" Nothing (fromGregorian 2026 12 19)))
+      `is` "{\"draftProfile\":\"00000000-0000-0000-0000-000000000001\",\"draftTarget\":\"00000000-0000-0000-0000-000000000002\",\"draftOverride\":{\"overrideOrder\":[],\"overrideDisabled\":[]},\"draftRecipient\":{\"recipientCompany\":\"Tweag\",\"recipientRole\":\"Engineer\",\"recipientContact\":null,\"recipientDate\":\"2026-12-19\"}}"
+  it "placeholder warnings" $
+    UnfilledPlaceholder (BulletRef (uid 3)) "company"
+      `is` "{\"tag\":\"UnfilledPlaceholder\",\"warnItem\":{\"tag\":\"BulletRef\",\"contents\":\"00000000-0000-0000-0000-000000000003\"},\"warnPlaceholder\":\"company\"}"
   it "resolve warnings" $
     PinsExceedEntryLimit (uid 5) 3 2
       `is` "{\"tag\":\"PinsExceedEntryLimit\",\"warnSection\":\"00000000-0000-0000-0000-000000000005\",\"warnPinned\":3,\"warnLimit\":2}"

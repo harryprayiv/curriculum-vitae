@@ -1,6 +1,7 @@
 module Test.ResolveSpec (spec) where
 
 import qualified Data.Map.Strict as Map
+import Data.Time (fromGregorian)
 import qualified Hedgehog as H
 import qualified Hedgehog.Gen as Gen
 import Test.Hspec
@@ -34,7 +35,10 @@ lib :: Library
 lib = build events
 
 run :: Library -> [Section] -> Target -> [(ItemRef, Mark)] -> RenderOverride -> ResolvedDocument
-run l sections t marks = resolveWith 7 l (resumeProfile sections) t (Map.fromList marks)
+run l sections t marks override = resolveWith 7 l (resumeProfile sections) t (Map.fromList marks) override Nothing
+
+recipient :: Recipient
+recipient = Recipient "Tweag" "Haskell Engineer" Nothing (fromGregorian 2026 12 19)
 
 entryIds :: ResolvedDocument -> [[Id Entry]]
 entryIds doc = [map reId es | s <- rdSections doc, EntriesBody es <- [rsBody s]]
@@ -120,6 +124,33 @@ spec = do
     map rsId (rdSections (run lib sections plain [] (RenderOverride [] [uid 50]))) `shouldBe` [uid 51]
     map rsId (rdSections (run lib sections (target [(tagNix, 99)] general [general]) [] emptyOverride))
       `shouldBe` [uid 50, uid 51]
+
+  describe "placeholders" $ do
+    it "fills company and role and leaves other braces alone" $
+      fillPlaceholders (Just recipient) "Applying for {role} at {company}; set {x, y}."
+        `shouldBe` ("Applying for Haskell Engineer at Tweag; set {x, y}.", [], [])
+    it "reports a known placeholder with no value and keeps it as written" $
+      fillPlaceholders (Just recipient) "Dear {contact},"
+        `shouldBe` ("Dear {contact},", ["contact"], [])
+    it "reports every placeholder as unfilled when there is no recipient" $
+      fillPlaceholders Nothing "{role} at {company}"
+        `shouldBe` ("{role} at {company}", ["role", "company"], [])
+    it "reports an unknown name" $
+      fillPlaceholders (Just recipient) "Hello {compnay}"
+        `shouldBe` ("Hello {compnay}", [], ["compnay"])
+    it "treats a blank value as absent" $
+      fillPlaceholders (Just recipient {recipientContact = Just "  "}) "{contact}"
+        `shouldBe` ("{contact}", ["contact"], [])
+    it "fills the selected bullet texts and warns per item" $ do
+      let withPlaceholder =
+            apply (BulletSaved (bullet 30 20 []) {bulletText = inGeneral "Built tools like {company} uses"}) lib
+          sections = [jobs (QTag tagHaskell) 1 1]
+          filled = resolveWith 7 withPlaceholder (resumeProfile sections) plain Map.empty emptyOverride (Just recipient)
+          unfilled = resolveWith 7 withPlaceholder (resumeProfile sections) plain Map.empty emptyOverride Nothing
+          texts doc = [resolvedText (rbText b) | s <- rdSections doc, EntriesBody es <- [rsBody s], e <- es, b <- reBullets e]
+      texts filled `shouldBe` ["Built tools like Tweag uses"]
+      rdWarnings filled `shouldBe` []
+      rdWarnings unfilled `shouldBe` [UnfilledPlaceholder (BulletRef (uid 30)) "company"]
 
   it "is a function of the library, not of the order events arrived in" $ hedgehog $ do
     shuffled <- H.forAll (Gen.shuffle (take 4 events))

@@ -105,11 +105,11 @@ commandLabel = case _ of
 instance WriteForeign ApplicationCommand where
   writeImpl = writeImpl <<< commandName
 
--- Which commands to offer for a status. Offer, Rejected and Withdrawn are
--- terminal.
+-- Which commands to offer for a status. A draft can be withdrawn without
+-- ever being sent. Offer, Rejected and Withdrawn are terminal.
 legalCommands :: ApplicationStatus -> Array ApplicationCommand
 legalCommands = case _ of
-  Drafted -> [ MarkSent ]
+  Drafted -> [ MarkSent, Withdraw ]
   Sent -> [ StartInterviewing, MarkRejected, Withdraw ]
   Interviewing -> [ ReceiveOffer, MarkRejected, Withdraw ]
   _ -> []

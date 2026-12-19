@@ -3,7 +3,7 @@ module Pages.Applications (page) where
 import Prelude
 
 import API.Editor as Api
-import Data.Array (filter, find, null)
+import Data.Array (any, filter, find, null)
 import Data.Maybe (maybe)
 import Deku.Control (text_)
 import Deku.Core (Nut)
@@ -69,10 +69,12 @@ page store = do
                   ]
                 else
                   [ Shell.muted
-                      ( "Sent with "
-                          <> maybe "no resume" (const "a resume") a.applicationResume
-                          <> maybe "" (const " and a cover letter") a.applicationLetter
-                          <> "."
+                      ( if any (\h -> h.changeTo == Sent) a.applicationHistory then
+                          "Sent with "
+                            <> maybe "no resume" (const "a resume") a.applicationResume
+                            <> maybe "" (const " and a cover letter") a.applicationLetter
+                            <> "."
+                        else "Withdrawn without being sent."
                       )
                   , D.p_ [ text_ (Shell.present a.applicationNotes) ]
                   ]

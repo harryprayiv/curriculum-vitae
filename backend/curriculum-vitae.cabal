@@ -82,7 +82,7 @@ library
       , bytestring
       , containers
       , crem
-      , crypton
+      , cryptohash-sha256 >=0.11.102
       , directory
       , effectful
       , filepath
@@ -94,7 +94,6 @@ library
       , http-types
       , katip
       , lens
-      , memory
       , mtl
       , openapi3
       , process

@@ -16,9 +16,9 @@ import Deku.DOM as D
 import Deku.DOM.Attributes as DA
 import Effect (Effect)
 import Types.Compose (Mark(..), ResolvedDocument, ResolvedEntry, SectionBody(..), Template)
-import Types.Core (ItemRef(..))
+import Types.Core (DocumentKind(..), ItemRef(..))
 import UI.Field (smallButton)
-import Utils.Format (formatDates)
+import Utils.Format (formatDates, formatDay)
 
 -- What the composer lets the user do to an item shown in the preview.
 type MarkControls = { set :: ItemRef -> Maybe Mark -> Effect Unit }
@@ -40,9 +40,24 @@ preview templates controls document =
               [ text_ (joinWith " | " (_.contactValue <$> document.rdIdentity.identityContacts)) ]
           ]
       ]
+        <> letterHead
         <> (document.rdSections <#> section)
     )
   where
+  -- Only a cover letter shows who it is addressed to.
+  letterHead = case document.rdKind, document.rdRecipient of
+    CoverLetter, Just r ->
+      [ D.div [ DA.klass_ "recipient" ]
+          [ D.p_ [ text_ (formatDay r.recipientDate) ]
+          , D.p_
+              ( maybe [] (\c -> [ text_ c, D.br_ [] ]) r.recipientContact
+                  <> [ text_ r.recipientCompany ]
+              )
+          , D.p_ [ text_ ("Re: " <> r.recipientRole) ]
+          ]
+      ]
+    _, _ -> []
+
   layout = fromMaybe "plain" (_.templateLayout <$> find (\t -> t.templateId == document.rdTemplate) templates)
 
   section s =

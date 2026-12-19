@@ -3,9 +3,11 @@ module Pages.Composer (page) where
 import Prelude
 
 import API.Editor as Api
+import API.Request as Request
 import Data.Array (deleteAt, elem, filter, find, head, index, insertAt, length, mapWithIndex, null, sortWith)
-import Data.Either (Either(..))
+import Data.Either (Either(..), either)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
+import Data.String (trim)
 import Data.Tuple (Tuple(..))
 import Deku.Control (text_)
 import Deku.Core (Nut)
@@ -16,19 +18,21 @@ import Deku.Hooks ((<#~>))
 import Effect (Effect)
 import Effect.Aff (launchAff_)
 import Effect.Class (liftEffect)
+import Effect.Now (nowDate)
 import Effect.Ref as Ref
 import Effect.Timer (clearTimeout, setTimeout)
 import FRP.Poll (Poll)
-import API.Request as Request
 import Store (Notice(..), Store, ask, loaded)
 import Types.Api (LibraryView)
-import Types.Compose (Draft, LintWarning, Mark(..), Profile, RenderOverride, ResolveWarning(..), ResolvedDocument, Section, emptyOverride)
+import Types.Compose (Draft, LintWarning, Mark(..), Profile, Recipient, RenderOverride, ResolveWarning(..), ResolvedDocument, Section, emptyOverride)
 import Types.Core (Id, ItemRef(..), ProfileT, SectionT, TargetT, unId)
 import Types.Events (Command(..))
+import Types.Publish (Application, ApplicationStatus(..))
 import Types.RemoteData (RemoteData(..))
-import UI.Field (button, checkField, selectField, smallButton)
+import UI.Field (button, checkField, selectField, smallButton, textField)
 import UI.Preview (preview)
 import UI.Shell as Shell
+import Utils.Format (dayText, parseDay)
 import Utils.Hot (newHot)
 
 -- What the composer has chosen. Nothing means no Profile or no Target is
@@ -39,35 +43,77 @@ type Choice =
   , override :: RenderOverride
   }
 
+-- The recipient as typed. Every box is text, so a half-typed date is not an
+-- error until it is read.
+type RecipientForm =
+  { company :: String
+  , role :: String
+  , contact :: String
+  , date :: String
+  }
+
+-- No recipient when company, role and contact are all blank. A recipient
+-- needs a real date.
+toRecipient :: RecipientForm -> Either String (Maybe Recipient)
+toRecipient form
+  | trim form.company == "" && trim form.role == "" && trim form.contact == "" = Right Nothing
+  | otherwise = case parseDay form.date of
+      Nothing -> Left "The letter date must be a real day written YYYY-MM-DD."
+      Just date ->
+        Right
+          ( Just
+              { recipientCompany: trim form.company
+              , recipientRole: trim form.role
+              , recipientContact: Shell.optional form.contact
+              , recipientDate: dayText date
+              }
+          )
+
 -- The composer.
 --
 -- Its state is one Poll, composer, derived from the choice of Profile and
--- Target, the render override, and the library's log position. Whenever
--- that Poll gives a new value the draft is sent to the backend, after a
--- short pause so a burst of changes makes one request, and the answer is
--- shown. The frontend does not resolve anything: pins and exclusions are
--- sent as commands, the library is read again, the position changes, and
--- the composer asks for a new resolution.
+-- Target, the render override, the recipient, and the library's log
+-- position. Whenever that Poll gives a new value the draft is sent to the
+-- backend, after a short pause so a burst of changes makes one request, and
+-- the answer is shown. The frontend does not resolve anything and does not
+-- fill placeholders: pins and exclusions are sent as commands, the library
+-- is read again, the position changes, and the composer asks for a new
+-- resolution.
 page :: Store -> Effect Nut
 page store = do
+  today <- dayText <$> nowDate
   choice <- newHot ({ profile: Nothing, target: Nothing, override: emptyOverride } :: Choice)
+  -- The recipient boxes. shown is what the boxes display and is pushed only
+  -- when something other than typing changes them (filling from an
+  -- application, clearing), so typing never rebuilds the box being typed
+  -- in. live is pushed on every change and drives the composer.
+  let blank = { company: "", role: "", contact: "", date: today }
+  shown <- newHot blank
+  live <- newHot blank
+  applications <- newHot ([] :: Array Application)
   resolved <- newHot (NotAsked :: RemoteData ResolvedDocument)
   timer <- Ref.new Nothing
   -- Counts requests, so an answer that arrives after a newer request was
   -- sent is dropped.
   latest <- Ref.new 0
   let
+    draftOf :: Choice -> RecipientForm -> Maybe Draft
+    draftOf c form = ado
+      draftProfile <- c.profile
+      draftTarget <- c.target
+      in
+        { draftProfile
+        , draftTarget
+        , draftOverride: c.override
+        , draftRecipient: either (const Nothing) identity (toRecipient form)
+        }
+
     composer :: Poll { draft :: Maybe Draft, position :: Int }
     composer = ado
       c <- choice.poll
+      form <- live.poll
       library <- loaded store
-      in
-        { position: library.viewPosition
-        , draft: ado
-            draftProfile <- c.profile
-            draftTarget <- c.target
-            in { draftProfile, draftTarget, draftOverride: c.override }
-        }
+      in { position: library.viewPosition, draft: draftOf c form }
 
     request :: Maybe Draft -> Effect Unit
     request = case _ of
@@ -87,21 +133,43 @@ page store = do
 
     change f = choice.read >>= (choice.push <<< f)
 
-    setMark :: Draft -> ItemRef -> Maybe Mark -> Effect Unit
-    setMark draft item mark =
+    -- Typing: store the new text quietly and tell the composer.
+    typed f = do
+      form <- f <$> shown.read
+      shown.poke form
+      live.push form
+
+    -- Filling or clearing: redraw the boxes and tell the composer.
+    replaced form = do
+      shown.push form
+      live.push form
+
+    fillFrom :: Application -> Effect Unit
+    fillFrom a = do
+      form <- shown.read
+      replaced form { company = a.applicationCompany, role = a.applicationRole }
+
+    setMark :: Id ProfileT -> Id TargetT -> ItemRef -> Maybe Mark -> Effect Unit
+    setMark profile target item mark =
       store.send
-        [ MarkSet { eventProfile: draft.draftProfile, eventTarget: draft.draftTarget, eventItem: item, eventMark: mark } ]
+        [ MarkSet { eventProfile: profile, eventTarget: target, eventItem: item, eventMark: mark } ]
         (pure unit)
 
-    publish draft = ask store (Api.publish draft) \snapshot -> do
-      library <- store.now
-      let base = maybe "" _.viewShareBase (Shell.libraryOf library)
-      store.say
-        ( Good
-            ( "Published. Share link: "
-                <> maybe "" (\t -> base <> "/s/" <> t.tokenValue) (head snapshot.snapshotTokens)
+    publish = do
+      c <- choice.read
+      form <- live.read
+      case toRecipient form, draftOf c form of
+        Left reason, _ -> store.say (Bad reason)
+        _, Nothing -> store.say (Bad "Choose a profile and a target first.")
+        Right _, Just draft -> ask store (Api.publish draft) \snapshot -> do
+          library <- store.now
+          let base = maybe "" _.viewShareBase (Shell.libraryOf library)
+          store.say
+            ( Good
+                ( "Published. Share link: "
+                    <> maybe "" (\t -> base <> "/s/" <> t.tokenValue) (head snapshot.snapshotTokens)
+                )
             )
-        )
 
     -- The Profile's sections in the order the override gives them.
     ordered :: Profile -> RenderOverride -> Array Section
@@ -135,7 +203,7 @@ page store = do
 
     controls :: LibraryView -> Choice -> Nut
     controls library c =
-      D.div [ DA.klass_ "composer-controls" ]
+      D.div_
         [ selectField "Profile"
             ([ { value: "", label: "choose a profile" } ] <> (sortWith _.profileName library.viewProfiles <#> \p -> { value: unId p.profileId, label: p.profileName }))
             (maybe "" unId c.profile)
@@ -149,24 +217,54 @@ page store = do
         , case c.profile >>= \p -> find (\x -> x.profileId == p) library.viewProfiles of
             Nothing -> D.div_ []
             Just profile ->
-              D.div_
-                [ D.h3_ [ text_ "Sections in this draft" ]
-                , Shell.muted "Reorder or switch off sections here without changing the profile."
-                , D.ol_
-                    ( mapWithIndex
-                        ( \i s ->
-                            D.li_
-                              [ checkField s.sectionHeading (not (elem s.sectionId c.override.overrideDisabled)) (toggle s.sectionId)
-                              , smallButton "Up" (when (i > 0) (move profile i (-1)))
-                              , smallButton "Down" (move profile i 1)
-                              ]
-                        )
-                        (ordered profile c.override)
-                    )
-                , smallButton "Reset to the profile" (change (_ { override = emptyOverride }))
-                ]
+              let
+                sections = ordered profile c.override
+              in
+                D.div_
+                  [ D.h3_ [ text_ "Sections in this draft" ]
+                  , Shell.muted "Reorder or switch off sections here without changing the profile."
+                  , D.ol_
+                      ( mapWithIndex
+                          ( \i s ->
+                              D.li_
+                                [ checkField s.sectionHeading (not (elem s.sectionId c.override.overrideDisabled)) (toggle s.sectionId)
+                                , smallButton "Up" (when (i > 0) (move profile i (-1)))
+                                , smallButton "Down" (when (i < length sections - 1) (move profile i 1))
+                                ]
+                          )
+                          sections
+                      )
+                  , smallButton "Reset to the profile" (change (_ { override = emptyOverride }))
+                  ]
         , marks library c
         ]
+
+    -- The recipient boxes. Built again only when shown is pushed.
+    recipientControls :: Array Application -> RecipientForm -> Nut
+    recipientControls drafted form =
+      D.div_
+        [ D.h3_ [ text_ "Addressed to" ]
+        , Shell.muted "Item texts can use {company}, {role} and {contact}. A cover letter also prints the date and the recipient."
+        , if null drafted then D.div_ []
+          else
+            selectField "Fill from a drafted application"
+              ( [ { value: "", label: "choose an application" } ]
+                  <> (drafted <#> \a -> { value: unId a.applicationId, label: a.applicationRole <> " at " <> a.applicationCompany })
+              )
+              ""
+              (\chosen -> maybe (pure unit) fillFrom (find (\a -> unId a.applicationId == chosen) drafted))
+        , textField "Company" form.company (\t -> typed (_ { company = t }))
+        , textField "Role" form.role (\t -> typed (_ { role = t }))
+        , textField "Contact (optional)" form.contact (\t -> typed (_ { contact = t }))
+        , textField "Letter date (YYYY-MM-DD)" form.date (\t -> typed (_ { date = t }))
+        , smallButton "Clear recipient" (replaced blank)
+        ]
+
+    recipientStatus :: RecipientForm -> Nut
+    recipientStatus form = case toRecipient form of
+      Left reason -> D.div [ DA.klass_ "notice bad" ] [ text_ reason ]
+      Right Nothing -> Shell.muted "No recipient. Placeholders stay unfilled and publishing is refused while any text uses one."
+      Right (Just _) -> D.div_ []
 
     -- Every pin and exclusion of the chosen pair, so an excluded item, which
     -- is not in the preview, can be brought back.
@@ -174,7 +272,6 @@ page store = do
       p <- c.profile
       t <- c.target
       let
-        draft = { draftProfile: p, draftTarget: t, draftOverride: c.override }
         mine = fromMaybe [] (_.selectionMarks <$> find (\s -> s.selectionProfile == p && s.selectionTarget == t) library.viewSelections)
       pure $
         if null mine then D.div_ []
@@ -190,7 +287,7 @@ page store = do
                                 Excluded -> "Excluded: "
                             ) <> itemName library m.markItem <> " "
                           )
-                      , smallButton "Clear" (setMark draft m.markItem Nothing)
+                      , smallButton "Clear" (setMark p t m.markItem Nothing)
                       ]
                 )
             ]
@@ -214,44 +311,47 @@ page store = do
         "The pin on " <> itemName library w.warnItem <> " has no effect: no enabled section admits it."
       RepeatedEntry w ->
         itemName library (EntryRef w.warnEntry) <> " appears in " <> show (length w.warnSections) <> " sections."
+      UnfilledPlaceholder w ->
+        itemName library w.warnItem <> " uses {" <> w.warnPlaceholder <> "}, which has no value. Publishing is refused until it is filled."
+      UnknownPlaceholder w ->
+        itemName library w.warnItem <> " uses {" <> w.warnPlaceholder <> "}, which is not a placeholder. Use {company}, {role} or {contact}. Publishing is refused until it is fixed."
 
     lintText :: LibraryView -> LintWarning -> String
     lintText library w = itemName library w.lintItem <> ": " <> w.lintMessage
 
+  ask store Api.applications applications.push
   pure $ Shell.page "Compose"
     [ -- Each new composer value mounts a new element, and mounting it sends
       -- the draft. This is the one place the composer Poll causes an effect.
       composer <#~> \state -> D.span [ Self.self_ \_ -> request state.draft ] []
     , D.div [ DA.klass_ "composer" ]
-        [ (Tuple <$> loaded store <*> choice.poll) <#~> \(Tuple library c) -> controls library c
+        [ D.div [ DA.klass_ "composer-controls" ]
+            [ (Tuple <$> loaded store <*> choice.poll) <#~> \(Tuple library c) -> controls library c
+            , (Tuple <$> applications.poll <*> shown.poll) <#~> \(Tuple all form) ->
+                recipientControls (filter (\a -> a.applicationStatus == Drafted) all) form
+            , live.poll <#~> recipientStatus
+            ]
         , D.div [ DA.klass_ "composer-preview" ]
             [ (Tuple <$> resolved.poll <*> loaded store) <#~> \(Tuple state library) -> case state of
                 NotAsked -> Shell.muted "Choose a profile and a target."
                 Loading -> Shell.muted "Resolving."
                 Failure reason -> D.div [ DA.klass_ "notice bad" ] [ text_ reason ]
                 Success document ->
-                  let
-                    draft =
-                      { draftProfile: document.rdProfile
-                      , draftTarget: document.rdTarget
-                      , draftOverride: emptyOverride
-                      }
-                  in
-                    D.div_
-                      [ Shell.row
-                          [ button "Publish snapshot" (choice.read >>= \c -> publish draft { draftOverride = c.override })
-                          , Shell.muted ("Resolved at log position " <> show document.rdPosition)
+                  D.div_
+                    [ Shell.row
+                        [ button "Publish snapshot" publish
+                        , Shell.muted ("Resolved at log position " <> show document.rdPosition)
+                        ]
+                    , if null document.rdWarnings then D.div_ []
+                      else D.ul [ DA.klass_ "warnings" ] (document.rdWarnings <#> \w -> D.li_ [ text_ (warningText library w) ])
+                    , if null document.rdLint then D.div_ []
+                      else
+                        D.details_
+                          [ D.summary_ [ text_ (show (length document.rdLint) <> " lint warnings. They never block publishing.") ]
+                          , D.ul [ DA.klass_ "lint" ] (document.rdLint <#> \w -> D.li_ [ text_ (lintText library w) ])
                           ]
-                      , if null document.rdWarnings then D.div_ []
-                        else D.ul [ DA.klass_ "warnings" ] (document.rdWarnings <#> \w -> D.li_ [ text_ (warningText library w) ])
-                      , if null document.rdLint then D.div_ []
-                        else
-                          D.details_
-                            [ D.summary_ [ text_ (show (length document.rdLint) <> " lint warnings. They never block publishing.") ]
-                            , D.ul [ DA.klass_ "lint" ] (document.rdLint <#> \w -> D.li_ [ text_ (lintText library w) ])
-                            ]
-                      , preview library.viewTemplates (Just { set: setMark draft }) document
-                      ]
+                    , preview library.viewTemplates (Just { set: setMark document.rdProfile document.rdTarget }) document
+                    ]
             ]
         ]
     ]

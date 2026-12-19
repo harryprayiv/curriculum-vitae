@@ -24,6 +24,7 @@ import Effect.Pdf
 import Effect.SnapshotStore
 import Service.Error
 import Types.Compose
+import Types.Core (ItemRef (..))
 import Types.Id (Id)
 import Types.Publish
 
@@ -53,7 +54,9 @@ toSnapshot secret row tokens =
 -- Freeze the current resolution of a draft. The document is resolved from
 -- the library as it is now, rendered to PDF, and stored with the inputs
 -- that produced it and one share token. If the PDF cannot be rendered
--- nothing is stored. Lint warnings never stop a publish.
+-- nothing is stored. Lint warnings never stop a publish. A placeholder
+-- that was not filled does: a letter that says "{company}" must not leave
+-- the machine.
 publish ::
   (LibraryStore :> es, SnapshotStore :> es, Pdf :> es, Clock :> es, GenUUID :> es) =>
   Secret ->
@@ -63,6 +66,9 @@ publish secret draft = do
   (position, lib) <- readLibrary
   case resolve position lib draft of
     Left reason -> pure (Left (NotFound reason))
+    Right document
+      | not (null (placeholderProblems document)) ->
+          pure (Left (Refused (placeholderProblems document)))
     Right document -> do
       rendered <- renderPdf document
       case rendered of
@@ -84,6 +90,21 @@ publish secret draft = do
               tokenRow = TokenRow token snapshot now Nothing
           saveSnapshot row pdf tokenRow
           pure (Right (toSnapshot secret row [tokenRow]))
+
+-- One line per unfilled or unknown placeholder, naming the item kind.
+placeholderProblems :: ResolvedDocument -> [Text]
+placeholderProblems document = [line | w <- rdWarnings document, Just line <- [problem w]]
+  where
+    problem = \case
+      UnfilledPlaceholder item name ->
+        Just ("The " <> itemKind item <> " text uses {" <> name <> "}, which has no value. Fill in the recipient.")
+      UnknownPlaceholder item name ->
+        Just ("The " <> itemKind item <> " text uses {" <> name <> "}, which is not a placeholder. Use {company}, {role} or {contact}.")
+      _ -> Nothing
+    itemKind = \case
+      EntryRef _ -> "entry"
+      BulletRef _ -> "bullet"
+      ParagraphRef _ -> "paragraph"
 
 listSnapshots :: (SnapshotStore :> es) => Secret -> Eff es [SnapshotSummary]
 listSnapshots secret = do

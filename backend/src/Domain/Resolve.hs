@@ -4,9 +4,11 @@ module Domain.Resolve (
   orderSections,
   scoreTags,
   selectText,
+  fillPlaceholders,
   includedItems,
 ) where
 
+import qualified Data.Char as Char
 import qualified Data.List as List
 import Data.Int (Int64)
 import Data.Map.Strict (Map)
@@ -30,7 +32,7 @@ resolve position lib draft = do
   profile <- maybe (Left "The profile does not exist.") Right (Map.lookup (draftProfile draft) (libProfiles lib))
   target <- maybe (Left "The target does not exist.") Right (Map.lookup (draftTarget draft) (libTargets lib))
   let marks = marksFor (profileId profile) (targetId target) lib
-  pure (resolveWith position lib profile target marks (draftOverride draft))
+  pure (resolveWith position lib profile target marks (draftOverride draft) (draftRecipient draft))
 
 -- Step 1. Sections named in the override order come first, in that order;
 -- the remaining sections follow in Profile order; disabled sections are
@@ -61,6 +63,58 @@ selectText lib target variants =
     order = targetRegister target : targetFallback target <> maybe [] (pure . registerId) (defaultRegister lib)
     pick r = List.find ((== r) . variantRegister) variants
 
+-- Step 6b. Fill the placeholders in one selected text.
+--
+-- A placeholder is an opening brace, one or more lower-case ASCII letters
+-- or underscores, and a closing brace. Three are known:
+--
+--   {company}  recipientCompany
+--   {role}     recipientRole
+--   {contact}  recipientContact
+--
+-- A known placeholder whose value is absent or blank, or any placeholder
+-- when there is no recipient, is left in the text as written and reported
+-- as unfilled. Any other name is left as written and reported as unknown.
+-- Braces that do not form a placeholder are ordinary text.
+--
+-- The result is the filled text, the unfilled names and the unknown names,
+-- each in the order they occur.
+fillPlaceholders :: Maybe Recipient -> Text -> (Text, [Text], [Text])
+fillPlaceholders recipient = go
+  where
+    go text =
+      case T.breakOn "{" text of
+        (before, rest)
+          | T.null rest -> (before, [], [])
+          | otherwise ->
+              let afterBrace = T.drop 1 rest
+                  (name, close) = T.span isNameChar afterBrace
+               in if not (T.null name) && "}" `T.isPrefixOf` close
+                    then
+                      let (filled, unfilled, unknown) = go (T.drop 1 close)
+                          written = "{" <> name <> "}"
+                       in case valueOf name of
+                            Known (Just value) -> (before <> value <> filled, unfilled, unknown)
+                            Known Nothing -> (before <> written <> filled, name : unfilled, unknown)
+                            Unknown -> (before <> written <> filled, unfilled, name : unknown)
+                    else
+                      let (filled, unfilled, unknown) = go afterBrace
+                       in (before <> "{" <> filled, unfilled, unknown)
+
+    isNameChar c = Char.isAsciiLower c || c == '_'
+
+    present t = if T.null (T.strip t) then Nothing else Just (T.strip t)
+
+    valueOf = \case
+      "company" -> Known (recipient >>= present . recipientCompany)
+      "role" -> Known (recipient >>= present . recipientRole)
+      "contact" -> Known (recipient >>= recipientContact >>= present)
+      _ -> Unknown
+
+data PlaceholderValue
+  = Known (Maybe Text)
+  | Unknown
+
 -- Dated after undated; later end after earlier end, Present last; then
 -- later start. Used descending.
 recency :: DateRange -> Maybe (RangeEnd, YearMonth)
@@ -86,8 +140,8 @@ trim limit ranked
     pinnedOnes = filter rankedPinned ranked
     pinnedCount = length pinnedOnes
 
-resolveWith :: Int64 -> Library -> Profile -> Target -> Map ItemRef Mark -> RenderOverride -> ResolvedDocument
-resolveWith position lib profile target marks override =
+resolveWith :: Int64 -> Library -> Profile -> Target -> Map ItemRef Mark -> RenderOverride -> Maybe Recipient -> ResolvedDocument
+resolveWith position lib profile target marks override recipient =
   ResolvedDocument
     { rdKind = profileDocument profile
     , rdProfile = profileId profile
@@ -95,8 +149,9 @@ resolveWith position lib profile target marks override =
     , rdTemplate = profileTemplate profile
     , rdPosition = position
     , rdIdentity = libIdentity lib
-    , rdSections = sections
-    , rdWarnings = concatMap snd resolved <> ineffective <> repeated
+    , rdRecipient = recipient
+    , rdSections = map fst filled
+    , rdWarnings = concatMap snd resolved <> ineffective <> repeated <> concatMap snd filled
     , rdLint = lint
     }
   where
@@ -104,6 +159,35 @@ resolveWith position lib profile target marks override =
 
     -- Step 7.
     sections = filter (not . emptyBody . rsBody) (map fst resolved)
+
+    -- Step 6b, applied to every text that survived trimming.
+    filled = map fillSection sections
+
+    fillSection :: ResolvedSection -> (ResolvedSection, [ResolveWarning])
+    fillSection s = case rsBody s of
+      EntriesBody es ->
+        let done = map fillEntry es
+         in (s {rsBody = EntriesBody (map fst done)}, concatMap snd done)
+      ParagraphsBody ps ->
+        let done = [fillOne (ParagraphRef (rpId p)) (rpText p) (\t -> p {rpText = t}) | p <- ps]
+         in (s {rsBody = ParagraphsBody (map fst done)}, concatMap snd done)
+
+    fillEntry :: ResolvedEntry -> (ResolvedEntry, [ResolveWarning])
+    fillEntry e =
+      let (description, descriptionWarnings) = case reDescription e of
+            Nothing -> (Nothing, [])
+            Just d -> let (d', w) = fillOne (EntryRef (reId e)) d id in (Just d', w)
+          bullets = [fillOne (BulletRef (rbId b)) (rbText b) (\t -> b {rbText = t}) | b <- reBullets e]
+       in ( e {reDescription = description, reBullets = map fst bullets}
+          , descriptionWarnings <> concatMap snd bullets
+          )
+
+    fillOne :: ItemRef -> ResolvedText -> (ResolvedText -> a) -> (a, [ResolveWarning])
+    fillOne item text rebuild =
+      let (value, unfilled, unknown) = fillPlaceholders recipient (resolvedText text)
+       in ( rebuild text {resolvedText = value}
+          , map (UnfilledPlaceholder item) (List.nub unfilled) <> map (UnknownPlaceholder item) (List.nub unknown)
+          )
 
     emptyBody = \case
       EntriesBody es -> null es
@@ -284,7 +368,7 @@ resolveWith position lib profile target marks override =
               ]
           ParagraphsBody ps ->
             concatMap (\rp -> lintOne LintParagraphs (ParagraphRef (rpId rp)) (rpText rp)) ps
-        | s <- sections
+        | s <- map fst filled
         ]
 
     lintOne scope item text =

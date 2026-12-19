@@ -108,10 +108,21 @@ type RenderOverride = { overrideOrder :: Array (Id SectionT), overrideDisabled :
 emptyOverride :: RenderOverride
 emptyOverride = { overrideOrder: [], overrideDisabled: [] }
 
+-- Who one document is addressed to. Item texts refer to it through the
+-- placeholders {company}, {role} and {contact}, which the backend fills.
+-- recipientDate is YYYY-MM-DD, the same text the backend's Day uses.
+type Recipient =
+  { recipientCompany :: String
+  , recipientRole :: String
+  , recipientContact :: Maybe String
+  , recipientDate :: String
+  }
+
 type Draft =
   { draftProfile :: Id ProfileT
   , draftTarget :: Id TargetT
   , draftOverride :: RenderOverride
+  , draftRecipient :: Maybe Recipient
   }
 
 data LintRule
@@ -209,6 +220,8 @@ data ResolveWarning
   | PinsExceedBulletLimit { warnSection :: Id SectionT, warnEntry :: Id EntryT, warnPinned :: Int, warnLimit :: Int }
   | IneffectivePin { warnItem :: ItemRef }
   | RepeatedEntry { warnEntry :: Id EntryT, warnSections :: Array (Id SectionT) }
+  | UnfilledPlaceholder { warnItem :: ItemRef, warnPlaceholder :: String }
+  | UnknownPlaceholder { warnItem :: ItemRef, warnPlaceholder :: String }
 
 instance ReadForeign ResolveWarning where
   readImpl f = tagOf f >>= case _ of
@@ -216,6 +229,8 @@ instance ReadForeign ResolveWarning where
     "PinsExceedBulletLimit" -> PinsExceedBulletLimit <$> readImpl f
     "IneffectivePin" -> IneffectivePin <$> readImpl f
     "RepeatedEntry" -> RepeatedEntry <$> readImpl f
+    "UnfilledPlaceholder" -> UnfilledPlaceholder <$> readImpl f
+    "UnknownPlaceholder" -> UnknownPlaceholder <$> readImpl f
     other -> unknownTag "ResolveWarning" other
 
 -- The output of resolution: the one contract between the backend resolver,
@@ -228,6 +243,7 @@ type ResolvedDocument =
   , rdTemplate :: String
   , rdPosition :: Int
   , rdIdentity :: Identity
+  , rdRecipient :: Maybe Recipient
   , rdSections :: Array ResolvedSection
   , rdWarnings :: Array ResolveWarning
   , rdLint :: Array LintWarning

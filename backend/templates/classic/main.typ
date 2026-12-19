@@ -19,6 +19,27 @@
   else { month(d.rangeStart) + " to " + month(d.rangeEnd.contents) }
 }
 
+// A cover letter addressed to someone gets the date and the recipient
+// above its paragraphs. A resume never shows the recipient.
+#let letter-head(doc, above) = {
+  let r = doc.rdRecipient
+  if doc.rdKind == "CoverLetter" and r != none {
+    let parts = r.recipientDate.split("-").map(int)
+    let day = datetime(year: parts.at(0), month: parts.at(1), day: parts.at(2))
+    block(above: above, {
+      day.display("[month repr:long] [day padding:none], [year]")
+      parbreak()
+      if r.recipientContact != none {
+        r.recipientContact
+        linebreak()
+      }
+      r.recipientCompany
+      parbreak()
+      "Re: " + r.recipientRole
+    })
+  }
+}
+
 #let section-heading(title) = block(above: 1.5em, below: 0.9em, {
   text(size: 10pt, weight: "bold", tracking: 0.08em, upper(title))
   v(-0.55em)
@@ -31,6 +52,8 @@
   text(size: 22pt, weight: "bold", who.identityName),
   text(size: 9.5pt, who.identityContacts.map(c => c.contactValue).join(linebreak())),
 )
+
+#letter-head(doc, 1.8em)
 
 #for s in doc.rdSections {
   section-heading(s.rsHeading)

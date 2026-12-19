@@ -4,10 +4,10 @@ module Domain.Token (
   verifyToken,
 ) where
 
-import Crypto.Hash.Algorithms (SHA256)
-import Crypto.MAC.HMAC (HMAC, hmac)
-import qualified Data.ByteArray as BA
+import qualified Crypto.Hash.SHA256 as SHA256
+import Data.Bits (xor, (.|.))
 import Data.ByteString (ByteString)
+import qualified Data.ByteString as BS
 import qualified Data.ByteString.Base64.URL as B64
 import qualified Data.ByteString.Lazy as LBS
 import Data.Text (Text)
@@ -22,16 +22,26 @@ import Types.Publish (ShareToken, Snapshot)
 -- never sent anywhere.
 newtype Secret = Secret ByteString
 
+-- HMAC-SHA256 over the token id followed by the snapshot id, keyed with the
+-- secret. cryptohash-sha256 works on plain ByteStrings, so no byte-array
+-- class from memory or ram is involved.
 mac :: Secret -> Id ShareToken -> Id Snapshot -> ByteString
-mac (Secret key) token snapshot =
-  BA.convert (hmac key (bytes token <> bytes snapshot) :: HMAC SHA256)
+mac (Secret key) token snapshot = SHA256.hmac key (bytes token <> bytes snapshot)
   where
     bytes :: Id a -> ByteString
     bytes = LBS.toStrict . UUID.toByteString . unId
 
--- The share token string: the token id, a dot, and an HMAC-SHA256 over the
--- token id and the snapshot id. The signature ties the token to one
--- snapshot, so a token row moved to another snapshot would stop verifying.
+-- Equality that takes the same time wherever the first difference is, so
+-- the time a rejection takes says nothing about how much of a forged
+-- signature was right. The length is public: every signature is 32 bytes.
+constantTimeEq :: ByteString -> ByteString -> Bool
+constantTimeEq a b =
+  BS.length a == BS.length b
+    && foldr (.|.) 0 (BS.zipWith xor a b) == 0
+
+-- The share token string: the token id, a dot, and the MAC in unpadded
+-- URL-safe base64. The MAC ties the token to one snapshot, so a token row
+-- moved to another snapshot stops verifying.
 signToken :: Secret -> Id ShareToken -> Id Snapshot -> Text
 signToken secret token snapshot =
   UUID.toText (unId token)
@@ -47,5 +57,5 @@ verifyToken secret presented =
     [idPart, sigPart] -> do
       token <- Id <$> UUID.fromText idPart
       signature <- either (const Nothing) Just (B64.decodeUnpadded (TE.encodeUtf8 sigPart))
-      pure (token, \snapshot -> BA.constEq signature (mac secret token snapshot))
+      pure (token, \snapshot -> constantTimeEq signature (mac secret token snapshot))
     _ -> Nothing

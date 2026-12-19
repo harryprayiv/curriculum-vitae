@@ -2,11 +2,13 @@ module Render.Html (
   sharePage,
   notFoundPage,
   formatDates,
+  formatDay,
 ) where
 
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Lazy as LT
+import Data.Time (Day, toGregorian)
 
 import Types.Compose
 import Types.Core
@@ -24,12 +26,24 @@ sharePage pdfHref document =
     , "<style>" <> style <> "</style></head><body><main>"
     , "<header><h1>" <> escape (identityName identity) <> "</h1>"
     , "<p class=\"contact\">" <> T.intercalate " &middot; " (map contact (identityContacts identity)) <> "</p></header>"
+    , letterHead
     , T.concat (map section (rdSections document))
     , "<footer><a href=\"" <> escape pdfHref <> "\">Download PDF</a></footer>"
     , "</main></body></html>"
     ]
   where
     identity = rdIdentity document
+
+    -- Only a cover letter shows who it is addressed to.
+    letterHead = case (rdKind document, rdRecipient document) of
+      (CoverLetter, Just r) ->
+        T.concat
+          [ "<div class=\"recipient\"><p>" <> escape (formatDay (recipientDate r)) <> "</p><p>"
+          , maybe "" (\c -> escape c <> "<br>") (recipientContact r)
+          , escape (recipientCompany r)
+          , "</p><p>Re: " <> escape (recipientRole r) <> "</p></div>"
+          ]
+      _ -> ""
 
     contact line = escape (contactValue line)
 
@@ -61,7 +75,18 @@ sharePage pdfHref document =
       \h3{font-size:1rem;margin:0}.contact{margin:.3rem 0 0;color:#444}\
       \.head{display:flex;justify-content:space-between;gap:1rem}.dates,.where{color:#555;font-size:.9rem}\
       \article{margin-bottom:.9rem}p{margin:.3rem 0;line-height:1.45}ul{margin:.3rem 0;padding-left:1.2rem}\
-      \li{line-height:1.45}footer{margin-top:2rem;font-size:.9rem}"
+      \li{line-height:1.45}footer{margin-top:2rem;font-size:.9rem}.recipient{margin-top:1.6rem}"
+
+-- "December 19, 2026".
+formatDay :: Day -> Text
+formatDay day =
+  let (y, m, d) = toGregorian day
+      names =
+        ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+      name = case drop (m - 1) names of
+        (n : _) | m >= 1 -> n
+        _ -> ""
+   in name <> " " <> T.pack (show d) <> ", " <> T.pack (show y)
 
 notFoundPage :: LT.Text
 notFoundPage =

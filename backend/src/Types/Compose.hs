@@ -10,6 +10,7 @@ module Types.Compose (
   Selection (..),
   RenderOverride (..),
   emptyOverride,
+  Recipient (..),
   Draft (..),
   LintRule (..),
   LintScope (..),
@@ -30,6 +31,7 @@ import Data.Aeson (FromJSON, ToJSON)
 import Data.Int (Int64)
 import Data.OpenApi (ToSchema)
 import Data.Text (Text)
+import Data.Time (Day)
 import GHC.Generics (Generic)
 
 import Types.Core
@@ -125,12 +127,28 @@ data RenderOverride = RenderOverride
 emptyOverride :: RenderOverride
 emptyOverride = RenderOverride [] []
 
+-- Who one document is addressed to. It belongs to the draft, not to the
+-- library: the same Profile and Target are reused for every application,
+-- and the recipient is what changes between them. Item texts refer to it
+-- through the placeholders {company}, {role} and {contact}, which the
+-- resolver fills. recipientDate is the date printed on a letter. It is
+-- entered, never read from a clock, so resolution stays deterministic.
+data Recipient = Recipient
+  { recipientCompany :: Text
+  , recipientRole :: Text
+  , recipientContact :: Maybe Text
+  , recipientDate :: Day
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
 -- What the composer sends. Pins and exclusions are not part of the draft:
 -- they are stored per Profile and Target pair and read from the library.
 data Draft = Draft
   { draftProfile :: Id Profile
   , draftTarget :: Id Target
   , draftOverride :: RenderOverride
+  , draftRecipient :: Maybe Recipient
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
@@ -241,6 +259,8 @@ data ResolveWarning
   | PinsExceedBulletLimit {warnSection :: Id Section, warnEntry :: Id Entry, warnPinned :: Int, warnLimit :: Int}
   | IneffectivePin {warnItem :: ItemRef}
   | RepeatedEntry {warnEntry :: Id Entry, warnSections :: [Id Section]}
+  | UnfilledPlaceholder {warnItem :: ItemRef, warnPlaceholder :: Text}
+  | UnknownPlaceholder {warnItem :: ItemRef, warnPlaceholder :: Text}
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
@@ -255,6 +275,7 @@ data ResolvedDocument = ResolvedDocument
   , rdTemplate :: Text
   , rdPosition :: Int64
   , rdIdentity :: Identity
+  , rdRecipient :: Maybe Recipient
   , rdSections :: [ResolvedSection]
   , rdWarnings :: [ResolveWarning]
   , rdLint :: [LintWarning]

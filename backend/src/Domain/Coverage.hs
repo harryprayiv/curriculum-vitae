@@ -37,7 +37,7 @@ coverage lib =
     items = allItemRefs lib
 
     documents =
-      [ resolveWith 0 lib p t (marksFor (profileId p) (targetId t) lib) emptyOverride
+      [ resolveWith 0 lib p t (marksFor (profileId p) (targetId t) lib) emptyOverride Nothing
       | p <- Map.elems (libProfiles lib)
       , t <- Map.elems (libTargets lib)
       ]
