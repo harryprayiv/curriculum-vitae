@@ -29,7 +29,7 @@
 --   PureScript under frontend/src/Types, with the same field names. The
 --   backend test Test.WireSpec pins the JSON of each sum type.
 --     Query, Binding, Section, Profile, Weight, Target, Mark, Selection,
---     RenderOverride, Draft, ResolvedDocument (the brief's ResolvedResume)
+--     RenderOverride, Recipient, Draft, ResolvedDocument (the brief's ResolvedResume)
 --     with ResolvedSection, ResolvedEntry, ResolvedBullet,
 --     ResolvedParagraph, ResolvedText and ResolveWarning, LintRule,
 --     LintSetting, LintWarning, Template, Entry, Bullet, Paragraph, Variant,
@@ -99,12 +99,26 @@ value RenderOverride {
     disabled: Set<Section>
 }
 
--- What the composer sends: which Profile, which Target, and the override.
--- Pins and exclusions are not in the draft. They are stored (Selection).
+-- Who one document is addressed to. It belongs to the draft, not to the
+-- library: the same Profile and Target serve every application, and the
+-- recipient is what changes between them. date is the date printed on a
+-- letter. It is entered by the user, never read from a clock, so
+-- resolution stays deterministic.
+value Recipient {
+    company: String
+    role: String
+    contact: String?
+    date: Date
+}
+
+-- What the composer sends: which Profile, which Target, the override and
+-- the recipient. Pins and exclusions are not in the draft. They are stored
+-- (Selection).
 value Draft {
     profile: Profile
     target: Target
     override: RenderOverride
+    recipient: Recipient?
 }
 
 value LintRule {
@@ -167,11 +181,13 @@ value ResolvedSection {
 
 value ResolveWarning {
     kind: pins_exceed_entry_limit | pins_exceed_bullet_limit | ineffective_pin | repeated_entry
+        | unfilled_placeholder | unknown_placeholder
     section: Section?
     entry: Entry?
     item: ItemRef?
     pinned: Integer?
     limit: Integer?
+    placeholder: String?
 }
 
 -- The pure output of resolution. Every text is already chosen from a
@@ -186,6 +202,7 @@ value ResolvedDocument {
     template: Template
     position: Integer
     identity: Identity
+    recipient: Recipient?
     sections: List<ResolvedSection>
     warnings: List<ResolveWarning>
     lint: List<LintWarning>
@@ -412,6 +429,7 @@ entity Application {
 
     transitions status {
         drafted -> sent
+        drafted -> withdrawn
         sent -> interviewing
         sent -> rejected
         sent -> withdrawn
@@ -840,19 +858,30 @@ rule ConfigureLint {
 --   register, which always exists. An Entry whose chosen description is
 --   empty has no description.
 --
+-- Step 6b. Fill placeholders in every selected text (D33). A placeholder is
+--   an opening brace, one or more lower-case ASCII letters or underscores,
+--   and a closing brace. {company}, {role} and {contact} take the
+--   recipient's company, role and contact. A known placeholder whose value
+--   is absent or blank, or any placeholder when the draft has no
+--   recipient, stays in the text as written and gives an
+--   unfilled_placeholder warning for that item. Any other name stays as
+--   written and gives an unknown_placeholder warning. Braces that do not
+--   form a placeholder are ordinary text. Titles, organisations and
+--   locations are not filled.
+--
 -- Step 7. Drop sections that end up with no entries or paragraphs.
 --
 -- Step 8. Attach warnings. ineffective_pin for each pinned item that is
 --   not in the document. repeated_entry for each Entry that appears in
---   more than one section (D17). Then the lint warnings of every text
---   selected in step 6.
+--   more than one section (D17). The placeholder warnings of step 6b. Then
+--   the lint warnings of every text as filled in step 6b.
 
 rule ResolveDraft {
     when: ComposerSendsDraft(draft)
     requires: exists draft.profile and exists draft.target
     ensures: ComposerShows(resolve(Library, draft.profile, draft.target,
                                    Selection(draft.profile, draft.target),
-                                   draft.override))
+                                   draft.override, draft.recipient))
     @guidance
         -- Changes nothing. The composer waits config.compose_debounce after
         -- the last change, sends the draft, and shows the answer. An answer
@@ -883,6 +912,7 @@ rule ResolveDraft {
 rule Publish {
     when: UserPublishes(draft)
     requires: exists draft.profile and exists draft.target
+    requires: resolve_draft(draft).warnings.none(w => w.kind in {unfilled_placeholder, unknown_placeholder})
     requires: pdf_rendered(resolve_draft(draft))
     ensures:
         let snapshot = Snapshot.created(document: resolve_draft(draft),
@@ -893,13 +923,18 @@ rule Publish {
                                         published_at: now)
         ShareToken.created(snapshot: snapshot, issued_at: now, status: live)
     @guidance
-        -- Freezes the current resolution. The PDF is rendered once, by the
+        -- Freezes the current resolution. A placeholder that is unfilled or
+        -- unknown refuses the publish with one line per placeholder (D34);
+        -- lint warnings never do. The PDF is rendered once, by the
         -- Typst binary pinned in the Nix flake, and stored with the
         -- snapshot. If Typst fails nothing is stored (D19). The backend
         -- writes the ResolvedDocument as document.json beside the
         -- template's main.typ and compiles with system fonts ignored. The
         -- template reads the JSON. No text of the document is ever placed
-        -- in Typst source.
+        -- in Typst source. A cover letter with a recipient prints the date
+        -- as "December 19, 2026", the contact when there is one, the
+        -- company and "Re:" the role above its paragraphs. A resume never
+        -- prints the recipient.
 }
 
 rule IssueToken {
@@ -993,11 +1028,15 @@ rule RejectApplication {
 
 rule WithdrawApplication {
     when: UserCommandsApplication(application, withdraw)
-    requires: application.status in {sent, interviewing}
+    requires: application.status in {drafted, sent, interviewing}
     ensures:
         StatusChange.created(application: application, from: application.status, to: "withdrawn", at: now)
         application.status = withdrawn
     @guidance
+        -- A draft can be withdrawn with or without attached snapshots, so
+        -- practice drafts are closed without ever being sent (D38). Its
+        -- attachments and notes are then fixed like any other application
+        -- that is no longer drafted.
         -- Backend: State.ApplicationMachine, a crem machine whose topology
         -- is exactly the transitions block of Application. An action that
         -- tried an edge outside it would not compile.
@@ -1245,7 +1284,7 @@ invariant SnapshotsAreImmutable {
 
 invariant SentHasResume {
     for a in Applications:
-        a.status != drafted implies a.resume != null
+        a.changes.any(c => c.to = "sent") implies a.resume != null
 }
 
 invariant OneLinkPerSourceRecord {
@@ -1321,6 +1360,7 @@ surface Composer {
     exposes:
         Profiles
         Targets
+        Applications where status = drafted
         resolve_draft(draft)
         Selection(draft.profile, draft.target).marks
 
@@ -1340,6 +1380,12 @@ surface Composer {
         -- library is read again, the position changes, and the composer
         -- asks for a new resolution. Excluded items are listed beside the
         -- preview so they can be brought back.
+        -- The recipient boxes (company, role, contact, date) are part of the
+        -- draft. "Fill from a drafted application" copies an application's
+        -- company and role into them (D36). The date starts as today's
+        -- date in the browser and is sent as entered. The frontend never
+        -- fills placeholders: the preview shows what the backend filled.
+        -- A date that is not a real day is not sent, and Publish says why.
 }
 
 surface PublishedScreens {
@@ -1430,14 +1476,11 @@ deferred Users.multiple           -- see D1 for where a user id attaches
 -- Open Questions
 ----------------------------------------------------------------------
 
-open question "Should a cover letter carry per-application text, such as the company name and a greeting, or is that a Paragraph the user writes for the application?"
-open question "Should notes on an Application stay editable after it is sent, for interview notes? D22 says no."
-open question "Should a drafted Application be withdrawable without ever being sent? The brief's transitions say no."
-open question "Should the default register be changeable, given that every item would then need a text in the new default?"
-open question "Should re-import compare bullets as well as entry fields?"
+open question "Should the default register be changeable? Options under discussion: fixed (now), switch only when every item already has a non-empty text in the new default, or switch and copy the old default texts into the new register where missing."
+open question "Should re-import compare bullets? Options under discussion: no (now, D26), or keyed bullets where each adapter names its bullets (for example languages) and each keyed bullet is diffed like a field."
 
 ----------------------------------------------------------------------
--- Decisions (2026-12-18)
+-- Decisions (2026-12-18, amended 2026-12-19)
 ----------------------------------------------------------------------
 --
 -- Every choice made where the brief was silent. The more restrictive
@@ -1507,8 +1550,10 @@ open question "Should re-import compare bullets as well as entry fields?"
 --     affect the others. An invalid and a revoked token are
 --     indistinguishable to a visitor.
 -- D22 An Application's company, role and date are fixed at creation. Its
---     attachments and notes can change only while it is drafted.
--- D23 The only move out of drafted is to sent.
+--     attachments and notes can change only while it is drafted. Confirmed
+--     by the user 2026-12-19: notes do not stay editable after sending.
+-- D23 A drafted Application moves to sent or to withdrawn and nowhere else.
+--     Amended 2026-12-19 by the user's answer: withdrawn was added (D38).
 --
 -- Import
 -- D24 A candidate never creates tags. Proposed tags that exist are
@@ -1533,4 +1578,27 @@ open question "Should re-import compare bullets as well as entry fields?"
 -- D32 The editor and the share route are separate listeners on separate
 --     ports, both bound to 127.0.0.1 unless configured. The backend serves
 --     the frontend's static files on the editor listener, so the editor
---     is one origin and needs no CORS.
+--     is one origin and needs no CORS. Directory listings are off: a
+--     missing frontend build answers 403 rather than listing files, and
+--     startup logs an error naming the static directory.
+--
+-- Per-application text (the user's answer of 2026-12-19: a whole document
+-- has to be buildable in one shot)
+-- D33 The placeholders are a closed set: {company}, {role} and {contact}.
+--     They are filled by the resolver in every selected variant text, so a
+--     paragraph or bullet is written once and serves every application.
+-- D34 An unfilled or unknown placeholder is a resolve warning, and it
+--     refuses Publish. It is not lint: lint never blocks, and a letter
+--     that says "{company}" must not leave the machine.
+-- D35 The recipient is part of the draft and of the stored document, not
+--     of the library. It needs no command and no event, and a Snapshot
+--     keeps the recipient it was published with.
+-- D36 The composer offers to fill the recipient from Applications in
+--     state drafted only, because only those are still being prepared.
+-- D37 Share token signatures use cryptohash-sha256 on plain ByteStrings,
+--     compared in constant time. crypton 1.1 and later take their
+--     byte-array class from ram instead of memory, so code that imports
+--     Data.ByteArray from memory finds no instance for crypton's HMAC.
+-- D38 Withdraw is legal from drafted, with or without attachments, so
+--     practice drafts can be closed without being committed (the user's
+--     answer of 2026-12-19).

@@ -8,7 +8,9 @@ import qualified Data.Map.Strict as Map
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import Effectful (Eff)
+import Network.Wai.Application.Static (defaultFileServerSettings)
 import Servant
+import WaiAppStatic.Types (StaticSettings (..))
 
 import API.EditorRoutes
 import API.OpenApi (editorOpenApi)
@@ -41,7 +43,11 @@ editorServer env =
   jsonServer env
     :<|> Tagged (sseStream (envChanges env))
     :<|> pure editorOpenApi
-    :<|> serveDirectoryFileServer (configStaticDir (envConfig env))
+    :<|> serveDirectoryWith staticSettings
+  where
+    -- The built frontend. Directory listings are off, so a missing or
+    -- empty static directory gives 404 instead of a list of its files.
+    staticSettings = (defaultFileServerSettings (configStaticDir (envConfig env))) {ssListing = Nothing}
 
 -- Run a service and turn its refusal into an HTTP error whose body is the
 -- reason in plain text, one per line. The frontend shows that text as is.

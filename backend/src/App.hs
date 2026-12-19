@@ -12,6 +12,7 @@ import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import Network.HTTP.Client.TLS (newTlsManager)
 import qualified Network.Wai.Handler.Warp as Warp
+import System.Directory (doesFileExist)
 import System.FilePath ((</>))
 
 import Config
@@ -70,6 +71,16 @@ run = bracket newLog closeLog $ \logger -> do
           , envLog = logger
           }
       settings host port = Warp.setHost (fromString host) (Warp.setPort port Warp.defaultSettings)
+  -- The editor serves the built frontend. Say so at startup when it is
+  -- missing, because the browser then shows nothing useful.
+  frontendBuilt <- doesFileExist (configStaticDir config </> "index.html")
+  if frontendBuilt
+    then pure ()
+    else
+      logError logger "startup" $
+        "No index.html in "
+          <> T.pack (configStaticDir config)
+          <> ". Build the frontend first (cv-frontend in the dev shell)."
   logInfo logger "startup" $
     "editor on "
       <> T.pack (configEditorHost config)

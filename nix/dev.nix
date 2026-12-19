@@ -55,7 +55,8 @@ let
       ${root}
       cd "$ROOT/frontend"
       purs-nix compile
-      printf 'import { main } from "./output/Main/index.js";\nmain();\n' > output/entry.js
+      # entry.js sits inside output/, so the import is relative to output/.
+      printf 'import { main } from "./Main/index.js";\nmain();\n' > output/entry.js
       mkdir -p dist
       esbuild output/entry.js --bundle --format=iife --platform=browser --outfile=dist/app.js
       cp static/index.html static/app.css dist/
