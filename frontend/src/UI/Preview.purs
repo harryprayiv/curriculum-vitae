@@ -6,7 +6,7 @@ module UI.Preview
 import Prelude
 
 import CSS (maxWidth, px)
-import Data.Array (find, null)
+import Data.Array (catMaybes, find, null)
 import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (joinWith)
 import Deku.CSS (render)
@@ -70,6 +70,23 @@ preview templates controls document =
                 [ D.p_ [ text_ p.rpText.resolvedText ]
                 , tools (ParagraphRef p.rpId) p.rpPinned p.rpScore
                 ]
+            SkillsBody lines -> lines <#> \l ->
+              D.p [ DA.klass_ "skills" ]
+                ( ( case l.slGroup of
+                      Just g -> [ D.strong_ [ text_ (g <> ": ") ] ]
+                      Nothing -> []
+                  )
+                    <> [ text_ (joinWith ", " (_.skName <$> l.slSkills)) ]
+                )
+            ReferencesBody refs -> refs <#> \r ->
+              D.div [ DA.klass_ "entry" ]
+                ( [ D.div [ DA.klass_ "entry-head" ]
+                      [ D.h3_ [ text_ (r.refName <> joinWith "" ((", " <> _) <$> catMaybes [ r.refTitle, r.refOrganisation ])) ] ]
+                  , D.p_ [ text_ r.refRelationship ]
+                  ]
+                    <> (if null r.refWorkedOn then [] else [ D.p [ DA.klass_ "roll" ] [ text_ ("Worked together on " <> joinWith ", " r.refWorkedOn) ] ])
+                    <> (catMaybes [ r.refEmail, r.refPhone ] <#> \c -> D.div [ DA.klass_ "where" ] [ text_ c ])
+                )
       )
 
   entry :: ResolvedEntry -> Nut

@@ -9,6 +9,8 @@ module Types.Core (
   Namespace (..),
   namespaceLabel,
   Tag (..),
+  ReferenceStatus (..),
+  Person (..),
   tagLabel,
   Register (..),
   Variant (..),
@@ -24,6 +26,7 @@ module Types.Core (
 import Data.Aeson (FromJSON, ToJSON)
 import Data.OpenApi (ToSchema)
 import Data.Text (Text)
+import Data.Time (Day)
 import qualified Data.Text as T
 import GHC.Generics (Generic)
 
@@ -101,10 +104,45 @@ data Namespace
 namespaceLabel :: Namespace -> Text
 namespaceLabel = T.toLower . T.pack . show
 
+-- tagGroup is the heading a skills section prints the tag under, such as
+-- "Lighting control" (D51). A tag with no group prints on the line of
+-- ungrouped skills. Tags stored before groups existed read as having none.
 data Tag = Tag
   { tagId :: Id Tag
   , tagNamespace :: Namespace
   , tagValue :: Text
+  , tagGroup :: Maybe Text
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
+-- Whether a person has agreed to be a reference, and on what day they last
+-- said so.
+data ReferenceStatus
+  = NotAsked
+  | Agreed Day
+  | Declined
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
+-- Someone the user has worked with (D52). personEntries are the entries
+-- the user worked on with them. personShareContact allows their email and
+-- phone into published documents, which are what share links serve; with
+-- it off, a reference prints with name, title, organisation and how the
+-- user knows them, and no contact details.
+data Person = Person
+  { personId :: Id Person
+  , personName :: Text
+  , personRelationship :: Text
+  , personTitle :: Maybe Text
+  , personOrganisation :: Maybe Text
+  , personEmail :: Maybe Text
+  , personPhone :: Maybe Text
+  , personNotes :: Text
+  , personTags :: [Id Tag]
+  , personEntries :: [Id Entry]
+  , personReference :: ReferenceStatus
+  , personShareContact :: Bool
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)

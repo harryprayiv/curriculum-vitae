@@ -77,6 +77,7 @@ decide templates lib = \case
     concat
       [ check (Map.notMember (tagId t) (libTags lib)) "A tag with this id already exists."
       , tagValueChecks (tagId t) (tagNamespace t) (tagValue t)
+      , optionalText "group" (tagGroup t)
       ]
   TagRenamed {eventTag = t, eventValue = v} ->
     case Map.lookup t (libTags lib) of
@@ -105,21 +106,21 @@ decide templates lib = \case
     let existing = Map.lookup (registerId r) (libRegisters lib)
         others = filter ((/= registerId r) . registerId) (Map.elems (libRegisters lib))
      in concat
-          [ check (trimmed (registerName r)) "A register needs a name with no surrounding spaces."
+          [ check (trimmed (registerName r)) "An audience needs a name with no surrounding spaces."
           , check
               (all ((/= T.toLower (registerName r)) . T.toLower . registerName) others)
-              "Another register already has this name."
+              "Another audience already has this name."
           , check
               (registerIsDefault r == maybe False registerIsDefault existing)
-              "The default register is fixed. A register cannot become or stop being the default."
+              "The default audience is fixed. An audience cannot become or stop being the default."
           ]
   RegisterDeleted r ->
     case Map.lookup r (libRegisters lib) of
-      Nothing -> refuse "The register does not exist."
+      Nothing -> refuse "The audience does not exist."
       Just register ->
         concat
-          [ check (not (registerIsDefault register)) "The default register cannot be deleted."
-          , check (not (registerUsed r)) "The register is used by a variant or a target. Remove those uses first."
+          [ check (not (registerIsDefault register)) "The default audience cannot be deleted."
+          , check (not (registerUsed r)) "The audience has texts or a target uses it. Remove those first."
           ]
   EntrySaved e ->
     let existing = Map.lookup (entryId e) (libEntries lib)
@@ -191,15 +192,15 @@ decide templates lib = \case
           [ check (filled (targetName t)) "A target needs a name."
           , check (all (\w -> Map.member (weightTag w) (libTags lib)) (targetWeights t)) "A weight names a tag that does not exist."
           , check (distinct (map weightTag (targetWeights t))) "A tag is weighted twice."
-          , check (Map.member (targetRegister t) (libRegisters lib)) "The preferred register does not exist."
-          , check (all (`Map.member` libRegisters lib) chain) "The fallback chain names a register that does not exist."
-          , check (distinct chain) "The fallback chain repeats a register."
+          , check (Map.member (targetRegister t) (libRegisters lib)) "The preferred audience does not exist."
+          , check (all (`Map.member` libRegisters lib) chain) "The fallback order names an audience that does not exist."
+          , check (distinct chain) "The fallback order repeats an audience."
           , check
               (fmap registerId (defaultRegister lib) == lastOf chain)
-              "The fallback chain must end in the default register."
+              "The fallback order must end in the default audience."
           , check
               (preferredIsDefault || targetRegister t `notElem` chain)
-              "The preferred register must not also be in the fallback chain."
+              "The preferred audience must not also be in the fallback order."
           ]
   TargetDeleted t ->
     check (Map.member t (libTargets lib)) "The target does not exist."
@@ -279,7 +280,41 @@ decide templates lib = \case
       ]
   WorkDayDeleted d ->
     check (Map.member d (libWorkDays lib)) "The work day does not exist."
+  TagsGrouped {eventTags = tags, eventGroup = g} ->
+    concat
+      [ check (not (null tags)) "Choose at least one tag."
+      , check (distinct tags) "A tag is listed twice."
+      , check (all (`Map.member` libTags lib) tags) "A tag does not exist."
+      , optionalText "group" g
+      ]
+  PersonSaved p ->
+    concat
+      [ check (filled (personName p)) "A person needs a name."
+      , optionalText "title" (personTitle p)
+      , optionalText "organisation" (personOrganisation p)
+      , optionalText "email" (personEmail p)
+      , optionalText "phone" (personPhone p)
+      , check (all (`Map.member` libTags lib) (personTags p)) "A person carries a tag that does not exist."
+      , check (distinct (personTags p)) "A person carries a tag twice."
+      , check (all (`Map.member` libEntries lib) (personEntries p)) "A person is linked to an entry that does not exist."
+      , check (distinct (personEntries p)) "A person is linked to an entry twice."
+      ]
+  PersonDeleted p ->
+    check (Map.member p (libPeople lib)) "The person does not exist."
+  TagsApplied {eventItems = items, eventAdd = add, eventRemove = remove} ->
+    concat
+      [ check (not (null items)) "Choose at least one item."
+      , check (distinct items) "An item is listed twice."
+      , check (all itemExists items) "An item does not exist."
+      , check (not (null (add <> remove))) "Choose at least one tag to add or remove."
+      , check (distinct (add <> remove)) "A tag is listed twice, or both added and removed."
+      , check (all (`Map.member` libTags lib) (add <> remove)) "A tag does not exist."
+      ]
   where
+    itemExists = \case
+      EntryRef i -> Map.member i (libEntries lib)
+      BulletRef i -> Map.member i (libBullets lib)
+      ParagraphRef i -> Map.member i (libParagraphs lib)
     attributionChecks = \case
       CountsToward e -> check (Map.member e (libEntries lib)) "The entry the work counts toward does not exist."
       _ -> []
@@ -312,11 +347,11 @@ decide templates lib = \case
           defaults = filter isDefault variants
           others = filter (not . isDefault) variants
        in concat
-            [ check (all (`Map.member` libRegisters lib) registers) "A variant names a register that does not exist."
-            , check (distinct registers) "An item has two variants in one register."
-            , check (length defaults == 1) "An item needs exactly one variant in the default register."
-            , check (allowEmptyDefault || all (filled . variantText) defaults) "The default register text is empty."
-            , check (all (filled . variantText) others) "A variant outside the default register is empty. Remove it instead."
+            [ check (all (`Map.member` libRegisters lib) registers) "A text names an audience that does not exist."
+            , check (distinct registers) "An item has two texts for one audience."
+            , check (length defaults == 1) "An item needs exactly one text for the default audience."
+            , check (allowEmptyDefault || all (filled . variantText) defaults) "The default audience text is empty."
+            , check (all (filled . variantText) others) "A text for an audience other than the default is empty. Remove it instead."
             ]
 
     dateChecks = \case
@@ -347,6 +382,12 @@ decide templates lib = \case
             (BindParagraphs, CoverLetter) -> []
             (BindParagraphs, Resume) -> refuse "A resume section cannot bind paragraphs."
             (BindEntries _, CoverLetter) -> refuse "A cover letter section cannot bind entries."
+            (BindSkills {skillsNamespaces = spaces}, Resume) ->
+              check (not (null spaces)) "A skills section must list at least one tag namespace."
+                <> check (distinct spaces) "A skills section lists a namespace twice."
+            (BindSkills {}, CoverLetter) -> refuse "A cover letter section cannot list skills."
+            (BindReferences, Resume) -> []
+            (BindReferences, CoverLetter) -> refuse "A cover letter section cannot list references."
         ]
 
     lintChecks setting =

@@ -132,7 +132,44 @@ instance ReadForeign Namespace where
 instance WriteForeign Namespace where
   writeImpl = writeImpl <<< namespaceName
 
-type Tag = { tagId :: Id TagT, tagNamespace :: Namespace, tagValue :: String }
+-- tagGroup is the heading a skills section prints the tag under.
+type Tag = { tagId :: Id TagT, tagNamespace :: Namespace, tagValue :: String, tagGroup :: Maybe String }
+
+-- Whether a person agreed to be a reference; Agreed holds the day they
+-- last said so, as YYYY-MM-DD.
+data ReferenceStatus = NotAsked | Agreed String | Declined
+
+derive instance Eq ReferenceStatus
+
+instance ReadForeign ReferenceStatus where
+  readImpl f = tagOf f >>= case _ of
+    "NotAsked" -> pure NotAsked
+    "Agreed" -> Agreed <$> contents f
+    "Declined" -> pure Declined
+    other -> unknownTag "ReferenceStatus" other
+
+instance WriteForeign ReferenceStatus where
+  writeImpl = case _ of
+    NotAsked -> tagged "NotAsked"
+    Agreed day -> taggedWith "Agreed" day
+    Declined -> tagged "Declined"
+
+-- Someone the user has worked with. personShareContact lets their email
+-- and phone into published documents and share links.
+type Person =
+  { personId :: Id PersonT
+  , personName :: String
+  , personRelationship :: String
+  , personTitle :: Maybe String
+  , personOrganisation :: Maybe String
+  , personEmail :: Maybe String
+  , personPhone :: Maybe String
+  , personNotes :: String
+  , personTags :: Array (Id TagT)
+  , personEntries :: Array (Id EntryT)
+  , personReference :: ReferenceStatus
+  , personShareContact :: Boolean
+  }
 
 tagLabel :: Tag -> String
 tagLabel t = namespaceLabel t.tagNamespace <> ":" <> t.tagValue
@@ -191,6 +228,7 @@ data ApplicationT
 data CandidateT
 data RunT
 data WorkDayT
+data PersonT
 
 data ItemRef
   = EntryRef (Id EntryT)

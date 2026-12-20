@@ -73,15 +73,15 @@ page store = do
                 [ Shell.heading (if isNew then "New target" else "Edit target")
                 , Shell.row
                     [ textField "Name" current.targetName (\t -> all.quiet (_ { targetName = t }))
-                    , selectField "Preferred register"
+                    , selectField "Audience"
                         (library.viewRegisters <#> \r -> { value: unId r.registerId, label: r.registerName })
                         (unId current.targetRegister)
                         ( \chosen -> for_ (find (\r -> unId r.registerId == chosen) library.viewRegisters) \r ->
                             all.loud (_ { targetRegister = r.registerId })
                         )
                     ]
-                , D.h3_ [ text_ "Fallback chain" ]
-                , Shell.muted "When an item has no text in the preferred register, these are tried in order."
+                , D.h3_ [ text_ "Fallback order" ]
+                , Shell.muted "When an item has no text for this audience, these audiences are tried in order."
                 , D.ol_
                     ( mapWithIndex
                         ( \i r ->
@@ -98,12 +98,12 @@ page store = do
                               ]
                         )
                         middle
-                        <> [ D.li_ [ text_ "the default register, always last" ] ]
+                        <> [ D.li_ [ text_ "the default audience, always last" ] ]
                     )
                 , if addable == [] then D.span_ []
                   else
-                    selectField "Add a register to the chain"
-                      ([ { value: "", label: "choose a register" } ] <> (addable <#> \r -> { value: unId r.registerId, label: r.registerName }))
+                    selectField "Add an audience to the order"
+                      ([ { value: "", label: "choose an audience" } ] <> (addable <#> \r -> { value: unId r.registerId, label: r.registerName }))
                       ""
                       ( \chosen -> for_ (find (\r -> unId r.registerId == chosen) addable) \r ->
                           chain.loud \c -> snoc (filter (\x -> Just x /= general) c) r.registerId

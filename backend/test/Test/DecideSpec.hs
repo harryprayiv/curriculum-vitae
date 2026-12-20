@@ -35,9 +35,9 @@ spec = do
     it "refuses an item tag that has no Tag record" $
       refused baseLibrary (EntrySaved job {entryTags = [uid 999]}) `shouldBe` True
     it "refuses a duplicate value in one namespace, ignoring case" $
-      refused baseLibrary (TagCreated (Tag (uid 14) Lang "Haskell")) `shouldBe` True
+      refused baseLibrary (TagCreated (Tag (uid 14) Lang "Haskell" Nothing)) `shouldBe` True
     it "allows the same value in another namespace" $
-      accepted baseLibrary (TagCreated (Tag (uid 14) Skill "haskell")) `shouldBe` True
+      accepted baseLibrary (TagCreated (Tag (uid 14) Skill "haskell" Nothing)) `shouldBe` True
     it "refuses deleting a tag in use and allows merging it" $ do
       refused withJob (TagDeleted tagHaskell) `shouldBe` True
       accepted withJob (TagMerged tagHaskell tagNix) `shouldBe` True
@@ -103,3 +103,24 @@ spec = do
               , ParagraphSaved (Paragraph (uid 60) "Opening" [] (inGeneral "Dear reader") Nothing)
               ]
       refused lib (MarkSet (uid 100) (uid 200) (ParagraphRef (uid 60)) (Just Pinned)) `shouldBe` True
+
+  describe "applying tags in bulk" $ do
+    let other = entry 21 Project [] Undated
+        lib = build [EntrySaved job, EntrySaved other, BulletSaved (bullet 30 20 [tagNix])]
+        tagsOf l i = itemTags l i
+    it "adds to every item and keeps the tags it already has first" $ do
+      let changed = apply (TagsApplied [EntryRef (uid 20), EntryRef (uid 21), BulletRef (uid 30)] [tagNix, tagLighting] []) lib
+      tagsOf changed (EntryRef (uid 20)) `shouldBe` [tagHaskell, tagNix, tagLighting]
+      tagsOf changed (EntryRef (uid 21)) `shouldBe` [tagNix, tagLighting]
+      tagsOf changed (BulletRef (uid 30)) `shouldBe` [tagNix, tagLighting]
+    it "removes from every item that has the tag and leaves the rest" $ do
+      let changed = apply (TagsApplied [EntryRef (uid 20), EntryRef (uid 21)] [] [tagHaskell]) lib
+      tagsOf changed (EntryRef (uid 20)) `shouldBe` []
+      tagsOf changed (EntryRef (uid 21)) `shouldBe` []
+    it "refuses an item or a tag that does not exist" $ do
+      refused lib (TagsApplied [EntryRef (uid 99)] [tagNix] []) `shouldBe` True
+      refused lib (TagsApplied [EntryRef (uid 20)] [uid 999] []) `shouldBe` True
+    it "refuses a tag both added and removed, and an empty change" $ do
+      refused lib (TagsApplied [EntryRef (uid 20)] [tagNix] [tagNix]) `shouldBe` True
+      refused lib (TagsApplied [EntryRef (uid 20)] [] []) `shouldBe` True
+      refused lib (TagsApplied [] [tagNix] []) `shouldBe` True

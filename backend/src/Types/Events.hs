@@ -54,6 +54,10 @@ data DomainEvent
   | WorkDaySaved WorkDay
   | WorkDaysAttributed {eventDays :: [Id WorkDay], eventAttribution :: Attribution}
   | WorkDayDeleted (Id WorkDay)
+  | TagsApplied {eventItems :: [ItemRef], eventAdd :: [Id Tag], eventRemove :: [Id Tag]}
+  | TagsGrouped {eventTags :: [Id Tag], eventGroup :: Maybe Text}
+  | PersonSaved Person
+  | PersonDeleted (Id Person)
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
@@ -88,6 +92,10 @@ eventMeta = \case
   WorkDaySaved d -> ("workday.saved", unId (workDayId d))
   WorkDaysAttributed {} -> ("workdays.attributed", UUID.nil)
   WorkDayDeleted d -> ("workday.deleted", unId d)
+  TagsApplied {} -> ("tags.applied", UUID.nil)
+  TagsGrouped {} -> ("tags.grouped", UUID.nil)
+  PersonSaved p -> ("person.saved", unId (personId p))
+  PersonDeleted p -> ("person.deleted", unId p)
 
 -- One row of the log as the history view shows it.
 data EventRecord = EventRecord

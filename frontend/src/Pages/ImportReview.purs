@@ -120,7 +120,7 @@ page store = do
     createTag proposed = do
       tagId <- newId
       store.send
-        [ TagCreated { tagId, tagNamespace: proposed.proposedNamespace, tagValue: proposed.proposedValue } ]
+        [ TagCreated { tagId, tagNamespace: proposed.proposedNamespace, tagValue: proposed.proposedValue, tagGroup: Nothing } ]
         reload
 
     -- Entries that may already hold this credit, from another source or

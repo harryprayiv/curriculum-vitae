@@ -4,8 +4,8 @@ import Prelude
 
 import Data.Maybe (Maybe)
 import Data.Tuple (Tuple(..))
-import Types.Core (BulletT, DateRange, DocumentKind, EntryKind, EntryT, Id, Identity, ItemRef, Namespace, ParagraphT, ProfileT, RegisterT, SectionT, TagT, TargetT)
-import Types.Wire (contents, readEnum, tagOf, tagged, taggedWith, unknownTag)
+import Types.Core (BulletT, DateRange, DocumentKind, EntryKind, EntryT, Id, Identity, ItemRef, Namespace, ParagraphT, PersonT, ProfileT, RegisterT, SectionT, TagT, TargetT)
+import Types.Wire (contents, readEnum, tagOf, tagged, taggedRecord, taggedWith, unknownTag)
 import Yoga.JSON (class ReadForeign, class WriteForeign, readImpl, writeImpl)
 
 -- The mirror of the backend's Types.Compose.
@@ -41,7 +41,14 @@ instance WriteForeign Query where
     QOr qs -> taggedWith "QOr" qs
     QNot q -> taggedWith "QNot" q
 
-data Binding = BindEntries (Array EntryKind) | BindParagraphs
+-- What a section is made of. A skills section prints tags of the given
+-- namespaces; with skillsEvidenced, only those something in the document
+-- carries. A references section prints people who agreed to be references.
+data Binding
+  = BindEntries (Array EntryKind)
+  | BindParagraphs
+  | BindSkills { skillsNamespaces :: Array Namespace, skillsEvidenced :: Boolean }
+  | BindReferences
 
 derive instance Eq Binding
 
@@ -49,12 +56,16 @@ instance ReadForeign Binding where
   readImpl f = tagOf f >>= case _ of
     "BindEntries" -> BindEntries <$> contents f
     "BindParagraphs" -> pure BindParagraphs
+    "BindSkills" -> BindSkills <$> readImpl f
+    "BindReferences" -> pure BindReferences
     other -> unknownTag "Binding" other
 
 instance WriteForeign Binding where
   writeImpl = case _ of
     BindEntries kinds -> taggedWith "BindEntries" kinds
     BindParagraphs -> tagged "BindParagraphs"
+    BindSkills r -> taggedRecord "BindSkills" r
+    BindReferences -> tagged "BindReferences"
 
 type Section =
   { sectionId :: Id SectionT
@@ -239,12 +250,35 @@ type ResolvedEntry =
 
 type ResolvedParagraph = { rpId :: Id ParagraphT, rpText :: ResolvedText, rpScore :: Int, rpPinned :: Boolean }
 
-data SectionBody = EntriesBody (Array ResolvedEntry) | ParagraphsBody (Array ResolvedParagraph)
+type ResolvedSkill = { skTag :: Id TagT, skName :: String, skEvidence :: Int, skWeight :: Int }
+
+-- One printed line of a skills section, under its group when it has one.
+type SkillLine = { slGroup :: Maybe String, slSkills :: Array ResolvedSkill }
+
+-- Email and phone are present only when the person allows them.
+type ResolvedReference =
+  { refPerson :: Id PersonT
+  , refName :: String
+  , refRelationship :: String
+  , refTitle :: Maybe String
+  , refOrganisation :: Maybe String
+  , refEmail :: Maybe String
+  , refPhone :: Maybe String
+  , refWorkedOn :: Array String
+  }
+
+data SectionBody
+  = EntriesBody (Array ResolvedEntry)
+  | ParagraphsBody (Array ResolvedParagraph)
+  | SkillsBody (Array SkillLine)
+  | ReferencesBody (Array ResolvedReference)
 
 instance ReadForeign SectionBody where
   readImpl f = tagOf f >>= case _ of
     "EntriesBody" -> EntriesBody <$> contents f
     "ParagraphsBody" -> ParagraphsBody <$> contents f
+    "SkillsBody" -> SkillsBody <$> contents f
+    "ReferencesBody" -> ReferencesBody <$> contents f
     other -> unknownTag "SectionBody" other
 
 type ResolvedSection = { rsId :: Id SectionT, rsHeading :: String, rsBody :: SectionBody }

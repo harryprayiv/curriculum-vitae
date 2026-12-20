@@ -29,6 +29,7 @@ type LibraryView =
   , viewLinks :: Array LinkInfo
   , viewShareBase :: String
   , viewRolls :: Array Roll
+  , viewPeople :: Array Person
   , viewDayCounts :: Array DayCount
   }
 

@@ -15,7 +15,7 @@ import Effect (Effect)
 import Store (Store)
 import Types.Api (LibraryView)
 import Types.Compose (Binding(..), Profile, Query(..), Section)
-import Types.Core (DocumentKind(..), documentKindName, entryKindName, entryKinds)
+import Types.Core (DocumentKind(..), Namespace(..), documentKindName, entryKindName, entryKinds, namespaceLabel, namespaces)
 import Types.Events (Command(..))
 import UI.Field (button, checkField, dangerButton, intField, selectField, smallButton, textField)
 import UI.QueryEditor (describeQuery, queryEditor)
@@ -106,18 +106,46 @@ page store = do
           insertAt (i + delta) s without
         toggle kind on = this.loud \s -> case s.sectionBinding of
           BindEntries kinds -> s { sectionBinding = BindEntries (if on then snoc (delete kind kinds) kind else delete kind kinds) }
-          BindParagraphs -> s
+          _ -> s
+        toggleSpace space on = this.loud \s -> case s.sectionBinding of
+          BindSkills b -> s { sectionBinding = BindSkills b { skillsNamespaces = if on then snoc (delete space b.skillsNamespaces) space else delete space b.skillsNamespaces } }
+          _ -> s
+        bindingName = case section.sectionBinding of
+          BindEntries _ -> "entries"
+          BindParagraphs -> "paragraphs"
+          BindSkills _ -> "skills"
+          BindReferences -> "references"
+        -- Changing what a resume section is made of starts it fresh: entry
+        -- kinds, or skill and tool tags, or references.
+        rebind = case _ of
+          "skills" -> this.loud (_ { sectionBinding = BindSkills { skillsNamespaces: [ Skill, Tool ], skillsEvidenced: true } })
+          "references" -> this.loud (_ { sectionBinding = BindReferences })
+          _ -> this.loud (_ { sectionBinding = BindEntries [] })
+        limitLabel = case section.sectionBinding of
+          BindSkills _ -> "Maximum skills"
+          BindReferences -> "Maximum references"
+          BindParagraphs -> "Maximum paragraphs"
+          BindEntries _ -> "Maximum entries"
       in
         D.div [ DA.klass_ "section-editor" ]
           [ Shell.row
               [ textField "Heading" section.sectionHeading (\t -> this.quiet (_ { sectionHeading = t }))
-              , intField "Maximum entries" (Just section.sectionMaxEntries)
+              , if section.sectionBinding == BindParagraphs then D.span_ []
+                else
+                  selectField "Lists"
+                    [ { value: "entries", label: "entries" }
+                    , { value: "skills", label: "skills from tags" }
+                    , { value: "references", label: "references" }
+                    ]
+                    bindingName
+                    rebind
+              , intField limitLabel (Just section.sectionMaxEntries)
                   (\n -> this.quiet (_ { sectionMaxEntries = fromMaybe 0 n }))
               , case section.sectionBinding of
                   BindEntries _ ->
                     intField "Maximum bullets per entry" (Just section.sectionMaxBullets)
                       (\n -> this.quiet (_ { sectionMaxBullets = fromMaybe 0 n }))
-                  BindParagraphs -> D.span_ []
+                  _ -> D.span_ []
               , smallButton "Up" (when (i > 0) (move (-1)))
               , smallButton "Down" (when (i < count - 1) (move 1))
               , smallButton "Remove section" (sections.loud \all -> fromMaybe all (deleteAt i all))
@@ -127,8 +155,26 @@ page store = do
                 D.div [ DA.klass_ "kinds" ]
                   (entryKinds <#> \k -> checkField (entryKindName k) (elem k kinds) (toggle k))
               BindParagraphs -> Shell.muted "Binds paragraphs."
+              BindSkills b ->
+                D.div_
+                  [ D.div [ DA.klass_ "kinds" ]
+                      ( [ Shell.muted "Tags from:" ]
+                          <> (namespaces <#> \n -> checkField (namespaceLabel n) (elem n b.skillsNamespaces) (toggleSpace n))
+                      )
+                  , checkField "Only skills that something in the document carries" b.skillsEvidenced
+                      (\on -> this.loud \s -> case s.sectionBinding of
+                          BindSkills x -> s { sectionBinding = BindSkills x { skillsEvidenced = on } }
+                          _ -> s
+                      )
+                  , Shell.muted "Skills are ranked by the target's weights, then by how many entries in the document carry them, and printed one line per tag group. A tag the target weights below zero is left out."
+                  ]
+              BindReferences ->
+                Shell.muted "Lists people who agreed to be references, those you worked with on the most entries in this document first. Contact details print only for people you allow."
           , D.div_
-              [ Shell.muted "Include items whose tags satisfy:"
+              [ Shell.muted case section.sectionBinding of
+                  BindSkills _ -> "Include tags that on their own satisfy:"
+                  BindReferences -> "Include people whose tags satisfy:"
+                  _ -> "Include items whose tags satisfy:"
               , queryEditor library.viewTags (part this _.sectionQuery (\q s -> s { sectionQuery = q }))
               ]
           , Shell.muted "A section with nothing in it is left out of the document."

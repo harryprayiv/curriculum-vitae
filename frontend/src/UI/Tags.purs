@@ -6,7 +6,7 @@ module UI.Tags
 import Prelude
 
 import Data.Array (delete, elem, filter, find, null, snoc, take)
-import Data.Maybe (fromMaybe, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), contains, toLower, trim)
 import Data.Tuple (Tuple(..))
 import Data.Tuple.Nested ((/\))
@@ -49,7 +49,7 @@ tagPicker store chosen = Deku.do
 
     create ns value = do
       tagId <- newId
-      store.send [ TagCreated { tagId, tagNamespace: ns, tagValue: value } ] (pure unit)
+      store.send [ TagCreated { tagId, tagNamespace: ns, tagValue: value, tagGroup: Nothing } ] (pure unit)
   D.div [ DA.klass_ "tag-picker" ]
     [ tags <#~> \all ->
         D.div [ DA.klass_ "chips" ]

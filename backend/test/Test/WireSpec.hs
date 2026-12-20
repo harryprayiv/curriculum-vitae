@@ -96,3 +96,17 @@ spec = do
   it "attributing days" $
     WorkDaysAttributed [uid 5] NotWork
       `is` "{\"tag\":\"WorkDaysAttributed\",\"eventDays\":[\"00000000-0000-0000-0000-000000000005\"],\"eventAttribution\":{\"tag\":\"NotWork\"}}"
+  it "applying tags" $
+    TagsApplied [EntryRef (uid 4)] [uid 5] []
+      `is` "{\"tag\":\"TagsApplied\",\"eventItems\":[{\"tag\":\"EntryRef\",\"contents\":\"00000000-0000-0000-0000-000000000004\"}],\"eventAdd\":[\"00000000-0000-0000-0000-000000000005\"],\"eventRemove\":[]}"
+  it "skills and references bindings" $ do
+    BindSkills [Skill, Tool] True `is` "{\"tag\":\"BindSkills\",\"skillsNamespaces\":[\"Skill\",\"Tool\"],\"skillsEvidenced\":true}"
+    BindReferences `is` "{\"tag\":\"BindReferences\"}"
+  it "reference status" $ do
+    NotAsked `is` "{\"tag\":\"NotAsked\"}"
+    Agreed (fromGregorian 2026 12 1) `is` "{\"tag\":\"Agreed\",\"contents\":\"2026-12-01\"}"
+  it "skill lines" $
+    SkillLine (Just "Lighting") [ResolvedSkill (uid 4) "rigging" 2 1]
+      `is` "{\"slGroup\":\"Lighting\",\"slSkills\":[{\"skTag\":\"00000000-0000-0000-0000-000000000004\",\"skName\":\"rigging\",\"skEvidence\":2,\"skWeight\":1}]}"
+  it "grouping tags" $
+    TagsGrouped [uid 4] Nothing `is` "{\"tag\":\"TagsGrouped\",\"eventTags\":[\"00000000-0000-0000-0000-000000000004\"],\"eventGroup\":null}"

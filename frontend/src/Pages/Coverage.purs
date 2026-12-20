@@ -57,7 +57,7 @@ page store = do
                 <>
                   ( r.coverageMissingVariants <#> \m ->
                       list
-                        ( "Items with no text in register "
+                        ( "Items with no text for the audience "
                             <> maybe "?" _.registerName (find (\x -> x.registerId == m.missingRegister) library.viewRegisters)
                         )
                         (itemName library <$> m.missingItems)

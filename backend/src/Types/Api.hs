@@ -47,6 +47,7 @@ data LibraryView = LibraryView
   , viewLinks :: [LinkInfo]
   , viewShareBase :: Text
   , viewRolls :: [Roll]
+  , viewPeople :: [Person]
   , viewDayCounts :: [DayCount]
   }
   deriving stock (Eq, Show, Generic)

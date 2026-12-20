@@ -54,10 +54,10 @@ baseEvents =
   seedEvents general
     <> [ RegisterSaved (Register software "software" False)
        , RegisterSaved (Register film "film" False)
-       , TagCreated (Tag tagHaskell Lang "haskell")
-       , TagCreated (Tag tagNix Tool "nix")
-       , TagCreated (Tag tagLighting Skill "lighting")
-       , TagCreated (Tag tagSenior Level "senior")
+       , TagCreated (Tag tagHaskell Lang "haskell" Nothing)
+       , TagCreated (Tag tagNix Tool "nix" Nothing)
+       , TagCreated (Tag tagLighting Skill "lighting" (Just "Lighting"))
+       , TagCreated (Tag tagSenior Level "senior" Nothing)
        ]
 
 baseLibrary :: Library

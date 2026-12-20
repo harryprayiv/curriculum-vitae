@@ -4,8 +4,10 @@ module Render.Html (
   formatDates,
   formatDay,
   rollLine,
+  skillLineText,
 ) where
 
+import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Lazy as LT
@@ -54,6 +56,18 @@ sharePage pdfHref document =
     body = \case
       EntriesBody entries -> T.concat (map entry entries)
       ParagraphsBody paragraphs -> T.concat ["<p>" <> escape (resolvedText (rpText p)) <> "</p>" | p <- paragraphs]
+      SkillsBody ls -> T.concat ["<p class=\"skills\">" <> escape (skillLineText l) <> "</p>" | l <- ls]
+      ReferencesBody rs -> T.concat (map reference rs)
+
+    reference r =
+      T.concat
+        [ "<article><h3>" <> escape (refName r) <> "</h3>"
+        , "<div class=\"where\">" <> escape (T.intercalate ", " (catMaybes [refTitle r, refOrganisation r])) <> "</div>"
+        , "<p>" <> escape (refRelationship r) <> "</p>"
+        , if null (refWorkedOn r) then "" else "<p class=\"roll\">Worked together on " <> escape (T.intercalate ", " (refWorkedOn r)) <> "</p>"
+        , T.concat ["<div class=\"where\">" <> escape v <> "</div>" | Just v <- [refEmail r, refPhone r]]
+        , "</article>"
+        ]
 
     entry e =
       T.concat
@@ -79,6 +93,11 @@ sharePage pdfHref document =
       \article{margin-bottom:.9rem}p{margin:.3rem 0;line-height:1.45}ul{margin:.3rem 0;padding-left:1.2rem}\
       \li{line-height:1.45}footer{margin-top:2rem;font-size:.9rem}.recipient{margin-top:1.6rem}\
       \.roll{font-size:.9rem;color:#333}"
+
+-- A skills line: "Lighting control: grandMA3, ETC Eos", or the skills alone
+-- when they have no group.
+skillLineText :: SkillLine -> Text
+skillLineText l = maybe "" (<> ": ") (slGroup l) <> T.intercalate ", " (map skName (slSkills l))
 
 -- A roll as one line: "Patriots Day (2016), Ted 2 (2015)". An undated
 -- entry is its title alone.

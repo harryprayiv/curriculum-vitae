@@ -194,6 +194,37 @@ value ResolvedSection {
     heading: String
     entries: List<ResolvedEntry>
     paragraphs: List<ResolvedParagraph>
+    skill_lines: List<SkillLine>
+    references: List<ResolvedReference>
+}
+
+-- One skill as printed. evidence counts the document's entries that carry
+-- the tag on the entry or on a printed bullet; weight is the Target's.
+value ResolvedSkill {
+    tag: Tag
+    name: String
+    evidence: Integer
+    weight: Integer
+}
+
+-- "Lighting control: grandMA3, ETC Eos", or the ungrouped skills alone.
+value SkillLine {
+    group: String?
+    skills: List<ResolvedSkill>
+}
+
+-- email and phone are present only when person.share_contact. worked_on
+-- holds the titles of the document's entries in person.entries, in
+-- document order.
+value ResolvedReference {
+    person: Person
+    name: String
+    relationship: String
+    title: String?
+    organisation: String?
+    email: String?
+    phone: String?
+    worked_on: List<String>
 }
 
 value ResolveWarning {
@@ -284,15 +315,36 @@ entity Identity {
 entity Tag {
     namespace: Namespace
     value: String
+    -- The heading a skills section prints the tag under (D51).
+    group: String?
 
     entries: Entry with this in tags
     bullets: Bullet with this in tags
     paragraphs: Paragraph with this in tags
+    people: Person with this in tags
+}
+
+-- Someone the user has worked with (D52). entries are what they worked on
+-- together. share_contact lets email and phone into published documents,
+-- which are what share links serve.
+entity Person {
+    name: String
+    relationship: String
+    title: String?
+    organisation: String?
+    email: String?
+    phone: String?
+    notes: String
+    tags: Set<Tag>
+    entries: List<Entry>
+    reference: not_asked | agreed | declined
+    agreed_on: Date when reference = agreed
+    share_contact: Boolean
 }
 
 -- A named audience register for phrasing, for example general, software,
 -- film, academic, terse. Registers are user-defined. Exactly one is the
--- default.
+-- default. Every screen and message calls a register an audience (D53).
 entity Register {
     name: String
     is_default: Boolean
@@ -335,9 +387,14 @@ entity Paragraph {
 entity Section {
     profile: Profile
     heading: String
-    binds_paragraphs: Boolean
-    bound_kinds: Set<EntryKind>
+    binding: entries | paragraphs | skills | references
+    bound_kinds: Set<EntryKind> when binding = entries
+    -- D50. The namespaces whose tags a skills section prints, and whether
+    -- only tags something in the document carries are printed.
+    skill_namespaces: Set<Namespace> when binding = skills
+    skills_evidenced: Boolean when binding = skills
     query: Query
+    -- The most entries, paragraphs, skills or references the section holds.
     max_entries: Integer
     max_bullets: Integer
 }
@@ -679,9 +736,10 @@ rule DeleteUnusedTag {
     requires: tag_uses(tag) = 0
     ensures: not exists tag
     @guidance
-        -- tag_uses counts items that carry the tag, Targets that weight it,
-        -- section queries that name it and roll queries that name it. A tag
-        -- in use is refused with a message that says to merge it instead.
+        -- tag_uses counts items and people that carry the tag, Targets that
+        -- weight it, section queries that name it and roll queries that
+        -- name it. A tag in use is refused with a message that says to
+        -- merge it instead.
 }
 
 rule MergeTag {
@@ -700,6 +758,8 @@ rule MergeTag {
             s.query = replace_tag(s.query, from, into)
         for r in Rolls:
             r.query = replace_tag(r.query, from, into)
+        for p in People where from in tags:
+            p.tags = p.tags - {from} + {into}
         not exists from
     @guidance
         -- ReweightedForMerge: a Target that weighted only from now weights
@@ -709,6 +769,47 @@ rule MergeTag {
 }
 
 -- Registers ----------------------------------------------------------
+
+rule ApplyTagsInBulk {
+    when: Applied(TagsApplied(items, add, remove))
+    requires: items is not empty and has no item twice
+    requires: items.all(i => exists i)
+    requires: add + remove is not empty and has no tag twice
+    requires: (add + remove).all(t => exists t)
+    ensures:
+        for i in items:
+            i.tags = (i.tags without remove) + (add not already in i.tags)
+    @guidance
+        -- D49. Items are entries, bullets or paragraphs. The tags an item
+        -- had keep their order; added tags follow in the order given. An
+        -- item that already has an added tag, or lacks a removed one, is
+        -- left as it is for that tag.
+}
+
+rule GroupTags {
+    when: Applied(TagsGrouped(tags, group))
+    requires: tags is not empty and has no tag twice
+    requires: tags.all(t => exists t)
+    requires: group = null or group is non-blank with no surrounding spaces
+    ensures:
+        for t in tags:
+            t.group = group
+}
+
+rule SavePerson {
+    when: Applied(PersonSaved(person))
+    requires: person.name != ""
+    requires: title, organisation, email and phone are each null or non-blank
+    requires: person.tags.all(t => exists t)
+    requires: person.entries.all(e => exists e) and has no entry twice
+    ensures: Person = person
+}
+
+rule DeletePerson {
+    when: Applied(PersonDeleted(person))
+    requires: exists person
+    ensures: not exists person
+}
 
 rule SaveRegister {
     when: Applied(RegisterSaved(register, name))
@@ -761,6 +862,8 @@ rule DeleteEntry {
         for r in Rolls:
             r.pins = r.pins without entry
             r.exclusions = r.exclusions without entry
+        for p in People:
+            p.entries = p.entries without entry
         for b in entry.bullets:
             not exists b
         for s in Selections:
@@ -966,6 +1069,20 @@ rule ConfigureLint {
 --   claimed. When the pins alone exceed max, every pin is listed and a
 --   pins_exceed_roll_limit warning is attached. A listed entry counts as
 --   included in the document for coverage and pin checks.
+--
+-- Step 7c. Skills and references, from the entries the document now holds
+--   in full or in rolls. They are kept through step 7 and dropped here
+--   when empty.
+--   Skills (D50): tags of skill_namespaces that satisfy the section query
+--   on their own, whose Target weight is not below zero, and, with
+--   skills_evidenced, whose evidence is above zero. Best first by weight
+--   descending, evidence descending, value ignoring case, id; the first
+--   max_entries are kept. Each group becomes one line, lines in the order
+--   their first skill appears; tags with no group share one line.
+--   References (D52): people whose reference is agreed and whose tags
+--   satisfy the section query, ordered by how many of their entries are
+--   in the document descending, then name, then id, the first max_entries
+--   kept. Email and phone only when share_contact.
 --
 -- Step 8. Attach warnings. ineffective_pin for each pinned item that is
 --   not in the document. repeated_entry for each Entry that appears in
@@ -1328,6 +1445,24 @@ rule SyncCalendar {
         -- error whose text does not contain the link.
 }
 
+surface PeopleScreen {
+    facing user: User
+
+    exposes:
+        People
+        Entries
+        Tags
+
+    provides:
+        UserSendsCommands(commands)
+
+    @guidance
+        -- Pages.People. share_contact starts unticked for a new person,
+        -- and the editor says that published documents are what share
+        -- links serve. Choosing "agreed" asks for the day as YYYY-MM-DD,
+        -- checked on Save.
+}
+
 surface WorkLogScreen {
     facing user: User
 
@@ -1601,7 +1736,12 @@ surface LibraryScreens {
         -- holds a draft and sends it as one batch on Save. A new entry is
         -- created empty, then its bullets, then the entry again with the
         -- bullets in order, then its Roll, or the removal of a Roll it no
-        -- longer has. Merging a tag asks for confirmation first. A date box
+        -- longer has. Merging a tag asks for confirmation first. The entry
+        -- list filters by text, kind and tag (any tag, no tags, or one
+        -- tag), shows each entry's tags, and has a checkbox per entry,
+        -- "Select all shown" and "Select none". With entries selected, a
+        -- tag picker and "Add to selected" or "Remove from selected" send
+        -- one TagsApplied. The selection stays after the change. A date box
         -- takes YYYY-MM, or YYYY for a year-only date. A new Roll lists
         -- credits, newest first, twelve at most, matching every tag.
 }
@@ -1619,9 +1759,13 @@ surface StructureScreens {
 
     @guidance
         -- Pages.Profiles edits a section's query as a tree
-        -- (UI.QueryEditor). Pages.Targets edits the fallback chain without
-        -- the default register and always saves it with the default
-        -- register last.
+        -- (UI.QueryEditor). A resume section lists entries, skills from
+        -- tags, or references; switching starts the binding fresh, and a
+        -- new skills section reads skill and tool tags with evidence
+        -- required. Skills and references are refused in cover letters.
+        -- For a skills section the query is applied to each tag on its
+        -- own. Pages.Targets edits the fallback chain without the default
+        -- register and always saves it with the default register last.
 }
 
 surface Composer {
@@ -1936,3 +2080,22 @@ open question "Should re-import compare bullets? Options under discussion: no (n
 -- D48 An entry that work days count toward cannot be deleted until those
 --     days are moved or unassigned, so deleting an entry never drops
 --     attribution without the user seeing it.
+-- D49 Tagging many items at once is its own event, TagsApplied, rather
+--     than one EntrySaved per item, so the log records the intent and
+--     the change does not rewrite every field of every entry it touches.
+-- D50 Skills print from tags, not from entries: a skills section ranks
+--     tags by the Target's weights and by how many entries in the
+--     document carry them, so the list changes with each Target. The
+--     Skill group entry kind remains for hand-written skill lists.
+-- D51 A tag's group is a property of the tag, set for many tags at once
+--     with TagsGrouped, so a group is named once and every skills section
+--     uses it. Tags stored before groups existed read as ungrouped.
+-- D52 People are their own records, linked to entries. A reference's
+--     email and phone are other people's private details; they reach a
+--     published document only when the user ticks share_contact for that
+--     person, and the resolver leaves them out otherwise, so no template
+--     or share page can print them by mistake. One tick governs PDFs and
+--     share pages alike, because a share link serves the published PDF.
+-- D53 The user found "register" unclear. Screens and messages say
+--     "audience"; the code, the events and this spec keep Register, so
+--     stored events are unchanged.

@@ -40,6 +40,10 @@ data Command
   | WorkDaySaved WorkDay
   | WorkDaysAttributed { eventDays :: Array (Id WorkDayT), eventAttribution :: Attribution }
   | WorkDayDeleted (Id WorkDayT)
+  | TagsApplied { eventItems :: Array ItemRef, eventAdd :: Array (Id TagT), eventRemove :: Array (Id TagT) }
+  | TagsGrouped { eventTags :: Array (Id TagT), eventGroup :: Maybe String }
+  | PersonSaved Person
+  | PersonDeleted (Id PersonT)
 
 instance WriteForeign Command where
   writeImpl = case _ of
@@ -68,6 +72,10 @@ instance WriteForeign Command where
     WorkDaySaved d -> taggedWith "WorkDaySaved" d
     WorkDaysAttributed r -> taggedRecord "WorkDaysAttributed" r
     WorkDayDeleted d -> taggedWith "WorkDayDeleted" d
+    TagsApplied r -> taggedRecord "TagsApplied" r
+    TagsGrouped r -> taggedRecord "TagsGrouped" r
+    PersonSaved p -> taggedWith "PersonSaved" p
+    PersonDeleted p -> taggedWith "PersonDeleted" p
 
 -- One row of the log as the history view shows it. The payload is shown as
 -- JSON and not interpreted.

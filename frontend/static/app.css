@@ -144,3 +144,4 @@ table.workdays select { max-width: 22rem; }
 .preview .entry:hover .tools, .preview li:hover .tools, .preview .paragraph:hover .tools { opacity: 1; }
 
 pre { white-space: pre-wrap; word-break: break-word; font-size: 0.8rem; background: var(--panel); padding: 0.4rem; }
+.list .row-tags { font: 12px var(--ui); color: #666; margin-top: 0.15rem; }

@@ -97,7 +97,7 @@ decideCandidate candidate decision = do
   now <- currentTime
   case (stored, registerId <$> defaultRegister lib) of
     (Nothing, _) -> pure (Left (NotFound "The candidate does not exist."))
-    (_, Nothing) -> pure (Left (Upstream "The library has no default register."))
+    (_, Nothing) -> pure (Left (Upstream "The library has no default audience."))
     (Just staged, Just general)
       | stagedStatus staged /= CandidateStaged -> pure (Left (Refused ["This candidate was already decided."]))
       | otherwise -> do

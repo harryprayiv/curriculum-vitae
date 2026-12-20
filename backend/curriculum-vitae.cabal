@@ -141,6 +141,7 @@ test-suite curriculum-vitae-tests
         Test.QuerySpec
         Test.ResolveSpec
         Test.RollSpec
+        Test.SkillsPeopleSpec
         Test.TokenSpec
         Test.WireSpec
         Test.WorkLogSpec

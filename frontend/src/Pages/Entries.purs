@@ -7,8 +7,7 @@ import Data.Array (deleteAt, elem, filter, find, index, insertAt, length, mapMay
 import Data.Foldable (for_)
 import Data.Array as Array
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
-import Data.String (Pattern(..), contains, toLower)
-import Data.Tuple (Tuple(..))
+import Data.String (Pattern(..), contains, joinWith, toLower)
 import Data.Tuple.Nested ((/\))
 import Deku.Control (text_)
 import Deku.Core (Nut)
@@ -21,13 +20,13 @@ import Effect (Effect)
 import Store (Notice(..), Store, ask)
 import Types.Api (LibraryView)
 import Types.Compose (LintWarning, Query(..), Roll, RollOrder(..))
-import Types.Core (Bullet, BulletT, DateRange(..), Entry, EntryKind(..), EntryT, Id(..), ItemRef(..), RangeEnd(..), entryKindName, entryKinds, unId)
+import Types.Core (Bullet, BulletT, DateRange(..), Entry, EntryKind(..), EntryT, Id(..), ItemRef(..), RangeEnd(..), TagT, entryKindName, entryKinds, tagLabel, unId)
 import Types.Events (Command(..))
 import Types.RemoteData (RemoteData(..))
 import UI.Field (button, checkField, dangerButton, intField, selectField, smallButton, textField)
 import UI.Shell as Shell
 import UI.QueryEditor (queryEditor)
-import UI.Tags (tagPicker)
+import UI.Tags (tagName, tagPicker)
 import UI.Variants (variantsEditor)
 import Utils.Format (formatDates, monthText, parseMonth)
 import Utils.Hot (Slot, newHot, part, whole)
@@ -355,9 +354,33 @@ page store = do
         )
 
   refreshLint
+  -- Entries chosen for a bulk tag change, and the tags to add or remove.
+  selected <- newHot ([] :: Array (Id EntryT))
+  bulkTags <- newHot ([] :: Array (Id TagT))
+  let
+    toggleSelected e on = selected.read >>= \current ->
+      selected.push (if on then Array.nub (snoc current e) else filter (_ /= e) current)
+
+    -- One TagsApplied command for every selected entry. The selection is
+    -- kept so a second change can follow; the chosen tags are cleared.
+    applyTags adding = do
+      items <- selected.read
+      tags <- bulkTags.read
+      if null items then store.say (Bad "Select at least one entry.")
+      else if null tags then store.say (Bad "Choose at least one tag.")
+      else
+        store.send
+          [ TagsApplied
+              { eventItems: EntryRef <$> items
+              , eventAdd: if adding then tags else []
+              , eventRemove: if adding then [] else tags
+              }
+          ]
+          (bulkTags.push [])
   pure $ Deku.do
     setSearch /\ search <- useHot ""
     setKind /\ kind <- useHot ""
+    setTag /\ tagFilter <- useHot ""
     Shell.page "Entries"
       [ Shell.row
           [ D.input [ DA.xtype_ "text", DA.placeholder_ "Search entries", DL.valueOn_ DL.input setSearch ] []
@@ -365,41 +388,80 @@ page store = do
               ([ { value: "", label: "all kinds" } ] <> (entryKinds <#> \k -> { value: entryKindName k, label: entryKindName k }))
               ""
               setKind
+          , Shell.whenLoaded store \library ->
+              selectField "Tag"
+                ( [ { value: "", label: "any tag" }, { value: "none", label: "no tags" } ]
+                    <> (sortWith _.label (library.viewTags <#> \t -> { value: unId t.tagId, label: tagLabel t }))
+                )
+                ""
+                setTag
           ]
       , Shell.whenLoaded store \library ->
           D.div_
             [ Shell.row
                 ( [ Shell.muted "New:" ] <> (entryKinds <#> \k -> smallButton (entryKindName k) (create library k))
                 )
-            , (Tuple <$> search <*> kind) <#~> \(Tuple q wantedKind) ->
-                D.table [ DA.klass_ "list" ]
-                  [ D.tbody_
-                      ( sortWith _.entryTitle library.viewEntries
-                          # filter
-                              ( \e -> (wantedKind == "" || entryKindName e.entryKind == wantedKind)
-                                  && contains (Pattern (toLower q)) (toLower (e.entryTitle <> " " <> Shell.present e.entryOrganisation))
-                              )
-                          <#> \e ->
-                            D.tr_
-                              [ D.td_ [ text_ (entryKindName e.entryKind) ]
-                              , D.td_ [ D.strong_ [ text_ e.entryTitle ], text_ (" " <> Shell.present e.entryOrganisation) ]
-                              , D.td_ [ text_ (formatDates e.entryDates) ]
-                              , D.td_ [ text_ (show (length e.entryBullets) <> " bullets") ]
-                              , D.td_
-                                  [ text_ case find (\c -> c.countEntry == e.entryId) library.viewDayCounts of
-                                      Just c -> show c.countDays <> " days worked"
-                                      Nothing -> ""
+            , selected.poll <#~> \chosen ->
+                if null chosen then text_ ""
+                else
+                  Shell.card
+                    [ Shell.heading (show (length chosen) <> " selected")
+                    , Shell.muted "Choose tags, then add them to every selected entry or remove them from every selected entry. Bullets keep their own tags."
+                    , bulkTags.poll <#~> \current -> tagPicker store (whole bulkTags current)
+                    , Shell.row
+                        [ button "Add to selected" (applyTags true)
+                        , button "Remove from selected" (applyTags false)
+                        , smallButton "Clear selection" (selected.push [])
+                        ]
+                    ]
+            , ((\q k t s -> { q, k, t, s }) <$> search <*> kind <*> tagFilter <*> selected.poll) <#~> \v ->
+                let
+                  shown =
+                    sortWith _.entryTitle library.viewEntries
+                      # filter
+                          ( \e -> (v.k == "" || entryKindName e.entryKind == v.k)
+                              && contains (Pattern (toLower v.q)) (toLower (e.entryTitle <> " " <> Shell.present e.entryOrganisation))
+                              && case v.t of
+                                "" -> true
+                                "none" -> null e.entryTags
+                                t -> elem (Id t) e.entryTags
+                          )
+                in
+                  D.div_
+                    [ Shell.row
+                        [ Shell.muted (show (length shown) <> " shown")
+                        , smallButton "Select all shown" (selected.push (Array.nub (v.s <> (_.entryId <$> shown))))
+                        , smallButton "Select none" (selected.push [])
+                        ]
+                    , D.table [ DA.klass_ "list" ]
+                        [ D.tbody_
+                            ( shown <#> \e ->
+                                D.tr_
+                                  [ D.td_ [ checkField "" (elem e.entryId v.s) (toggleSelected e.entryId) ]
+                                  , D.td_ [ text_ (entryKindName e.entryKind) ]
+                                  , D.td_
+                                      [ D.strong_ [ text_ e.entryTitle ]
+                                      , text_ (" " <> Shell.present e.entryOrganisation)
+                                      , D.div [ DA.klass_ "row-tags" ] [ text_ (joinWith ", " (tagName library.viewTags <$> e.entryTags)) ]
+                                      ]
+                                  , D.td_ [ text_ (formatDates e.entryDates) ]
+                                  , D.td_ [ text_ (show (length e.entryBullets) <> " bullets") ]
+                                  , D.td_
+                                      [ text_ case find (\c -> c.countEntry == e.entryId) library.viewDayCounts of
+                                          Just c -> show c.countDays <> " days worked"
+                                          Nothing -> ""
+                                      ]
+                                  , D.td_
+                                      [ text_
+                                          ( if isJust (find (\l -> l.linkInfoEntry == e.entryId) library.viewLinks) then "imported"
+                                            else ""
+                                          )
+                                      ]
+                                  , D.td_ [ smallButton "Edit" (open library e false) ]
                                   ]
-                              , D.td_
-                                  [ text_
-                                      ( if isJust (find (\l -> l.linkInfoEntry == e.entryId) library.viewLinks) then "imported"
-                                        else ""
-                                      )
-                                  ]
-                              , D.td_ [ smallButton "Edit" (open library e false) ]
-                              ]
-                      )
-                  ]
+                            )
+                        ]
+                    ]
             ]
       , D.div [ DA.klass_ "panel" ] [ cycle panel.poll ]
       ]

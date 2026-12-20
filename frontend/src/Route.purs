@@ -27,6 +27,7 @@ data Route
   | Applications
   | Import
   | WorkLog
+  | People
   | Coverage
   | Settings
 
@@ -45,6 +46,7 @@ route = root $ G.sum
   , "Applications": "applications" / G.noArgs
   , "Import": "import" / G.noArgs
   , "WorkLog": "worklog" / G.noArgs
+  , "People": "people" / G.noArgs
   , "Coverage": "coverage" / G.noArgs
   , "Settings": "settings" / G.noArgs
   }
@@ -54,7 +56,8 @@ links =
   [ { to: Compose, href: "#/", label: "Compose" }
   , { to: Entries, href: "#/entries", label: "Entries" }
   , { to: Paragraphs, href: "#/paragraphs", label: "Paragraphs" }
-  , { to: Vocabulary, href: "#/tags", label: "Tags" }
+  , { to: Vocabulary, href: "#/tags", label: "Tags and audiences" }
+  , { to: People, href: "#/people", label: "People" }
   , { to: Profiles, href: "#/profiles", label: "Profiles" }
   , { to: Targets, href: "#/targets", label: "Targets" }
   , { to: Snapshots, href: "#/snapshots", label: "Snapshots" }

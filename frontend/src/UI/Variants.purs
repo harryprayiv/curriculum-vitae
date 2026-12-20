@@ -13,9 +13,10 @@ import Types.Core (Id, Register, RegisterT, Variant, unId)
 import UI.Field (areaField, selectField, smallButton)
 import Utils.Hot (Slot)
 
--- Edit the texts of one item, one per register. The default register's
--- text is always present and cannot be removed. Each other register has at
--- most one text; adding offers only the registers that have none yet.
+-- Edit the texts of one item, one per audience (a register in the backend's
+-- terms). The default audience's text is always present and cannot be
+-- removed. Each other audience has at most one text; adding offers only the
+-- audiences that have none yet.
 variantsEditor :: Array Register -> Slot (Array Variant) -> Nut
 variantsEditor registers variants =
   D.div [ DA.klass_ "variants" ]
@@ -23,8 +24,8 @@ variantsEditor registers variants =
         <>
           if null missing then []
           else
-            [ selectField "Add a variant in"
-                ([ { value: "", label: "choose a register" } ] <> (missing <#> \r -> { value: unId r.registerId, label: r.registerName }))
+            [ selectField "Add a text for"
+                ([ { value: "", label: "choose an audience" } ] <> (missing <#> \r -> { value: unId r.registerId, label: r.registerName }))
                 ""
                 (\chosen -> case find (\r -> unId r.registerId == chosen) missing of
                     Just r -> variants.loud (setText r.registerId "")

@@ -40,6 +40,7 @@ data Library = Library
   , libLinks :: Map (Id Entry) SourceLink
   , libRolls :: Map (Id Entry) Roll
   , libWorkDays :: Map (Id WorkDay) WorkDay
+  , libPeople :: Map (Id Person) Person
   }
   deriving stock (Eq, Show)
 
@@ -59,6 +60,7 @@ emptyLibrary =
     , libLinks = Map.empty
     , libRolls = Map.empty
     , libWorkDays = Map.empty
+    , libPeople = Map.empty
     }
 
 defaultRegister :: Library -> Maybe Register
@@ -94,8 +96,9 @@ daysWorked lib =
 dayCounts :: Library -> [DayCount]
 dayCounts = map (uncurry DayCount) . Map.toList . daysWorked
 
--- Every place a tag is referenced: items, Target weights, section queries
--- and roll queries. A tag with any use cannot be deleted, only merged.
+-- Every place a tag is referenced: items, people, Target weights, section
+-- queries and roll queries. A tag with any use cannot be deleted, only
+-- merged.
 tagUses :: Id Tag -> Library -> Int
 tagUses t lib =
   length (filter (elem t . itemTags lib) (allItemRefs lib))
@@ -107,6 +110,7 @@ tagUses t lib =
       , queryMentions t (sectionQuery s)
       ]
     + length (filter (queryMentions t . rollQuery) (Map.elems (libRolls lib)))
+    + length (filter (elem t . personTags) (Map.elems (libPeople lib)))
 
 queryMentions :: Id Tag -> Query -> Bool
 queryMentions t = \case
@@ -148,6 +152,7 @@ apply event lib = case event of
             , libLinks = Map.delete e (libLinks lib)
             , libRolls = Map.map forget (Map.delete e (libRolls lib))
             , libWorkDays = Map.map release (libWorkDays lib)
+            , libPeople = Map.map (\p -> p {personEntries = filter (/= e) (personEntries p)}) (libPeople lib)
             }
   BulletSaved b ->
     let isNew = Map.notMember (bulletId b) (libBullets lib)
@@ -201,6 +206,17 @@ apply event lib = case event of
   WorkDaysAttributed {eventDays = days, eventAttribution = a} ->
     lib {libWorkDays = List.foldl' (\m d -> Map.adjust (\w -> w {workAttribution = a}) d m) (libWorkDays lib) days}
   WorkDayDeleted d -> lib {libWorkDays = Map.delete d (libWorkDays lib)}
+  TagsGrouped {eventTags = tags, eventGroup = g} ->
+    lib {libTags = List.foldl' (\m t -> Map.adjust (\tag -> tag {tagGroup = g}) t m) (libTags lib) tags}
+  PersonSaved p -> lib {libPeople = Map.insert (personId p) p (libPeople lib)}
+  PersonDeleted p -> lib {libPeople = Map.delete p (libPeople lib)}
+  TagsApplied {eventItems = items, eventAdd = add, eventRemove = remove} ->
+    let retag tags = filter (`notElem` remove) tags <> filter (`notElem` tags) (List.nub add)
+        one l = \case
+          EntryRef i -> l {libEntries = Map.adjust (\e -> e {entryTags = retag (entryTags e)}) i (libEntries l)}
+          BulletRef i -> l {libBullets = Map.adjust (\b -> b {bulletTags = retag (bulletTags b)}) i (libBullets l)}
+          ParagraphRef i -> l {libParagraphs = Map.adjust (\p -> p {paragraphTags = retag (paragraphTags p)}) i (libParagraphs l)}
+     in List.foldl' one lib items
 
 dropMarks :: [ItemRef] -> Library -> Library
 dropMarks gone lib =
@@ -223,6 +239,7 @@ mergeTag from into lib =
     , libTargets = Map.map (\t -> t {targetWeights = swapWeights (targetWeights t)}) (libTargets lib)
     , libProfiles = Map.map (\p -> p {profileSections = map swapSection (profileSections p)}) (libProfiles lib)
     , libRolls = Map.map (\r -> r {rollQuery = swapQuery (rollQuery r)}) (libRolls lib)
+    , libPeople = Map.map (\p -> p {personTags = swapTags (personTags p)}) (libPeople lib)
     }
   where
     swapTags tags = List.nub (map (\t -> if t == from then into else t) tags)

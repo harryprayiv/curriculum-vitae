@@ -21,6 +21,9 @@ module Types.Compose (
   Template (..),
   ResolvedText (..),
   ResolvedBullet (..),
+  ResolvedSkill (..),
+  SkillLine (..),
+  ResolvedReference (..),
   RollItem (..),
   ResolvedEntry (..),
   ResolvedParagraph (..),
@@ -52,9 +55,15 @@ data Query
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
+-- What a section is made of. BindSkills prints tags of the given
+-- namespaces (D50); with skillsEvidenced only those carried by an entry or
+-- bullet in the document. BindReferences prints people who agreed to be
+-- references (D52).
 data Binding
   = BindEntries [EntryKind]
   | BindParagraphs
+  | BindSkills {skillsNamespaces :: [Namespace], skillsEvidenced :: Bool}
+  | BindReferences
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
@@ -282,9 +291,49 @@ data ResolvedParagraph = ResolvedParagraph
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
+-- One skill as a skills section prints it. skEvidence is how many entries
+-- in the document carry the tag, on the entry or on one of its printed
+-- bullets; skWeight is the Target's weight for it.
+data ResolvedSkill = ResolvedSkill
+  { skTag :: Id Tag
+  , skName :: Text
+  , skEvidence :: Int
+  , skWeight :: Int
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
+-- One printed line of a skills section: "Lighting control: grandMA3, ETC
+-- Eos", or the ungrouped skills with no heading.
+data SkillLine = SkillLine
+  { slGroup :: Maybe Text
+  , slSkills :: [ResolvedSkill]
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
+-- One reference as a document prints it. Email and phone are present only
+-- when the person allows their contact details to be published.
+-- refWorkedOn holds the titles of entries in this document the user worked
+-- on with them, in document order.
+data ResolvedReference = ResolvedReference
+  { refPerson :: Id Person
+  , refName :: Text
+  , refRelationship :: Text
+  , refTitle :: Maybe Text
+  , refOrganisation :: Maybe Text
+  , refEmail :: Maybe Text
+  , refPhone :: Maybe Text
+  , refWorkedOn :: [Text]
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
 data SectionBody
   = EntriesBody [ResolvedEntry]
   | ParagraphsBody [ResolvedParagraph]
+  | SkillsBody [SkillLine]
+  | ReferencesBody [ResolvedReference]
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 

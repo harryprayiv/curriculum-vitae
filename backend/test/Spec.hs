@@ -10,6 +10,7 @@ import qualified Test.MachineSpec
 import qualified Test.QuerySpec
 import qualified Test.ResolveSpec
 import qualified Test.RollSpec
+import qualified Test.SkillsPeopleSpec
 import qualified Test.TokenSpec
 import qualified Test.WireSpec
 import qualified Test.WorkLogSpec
@@ -24,6 +25,7 @@ main = hspec $ do
   describe "Import" Test.ImportSpec.spec
   describe "Adapter.ImdbPaste" Test.ImdbPasteSpec.spec
   describe "Rolls" Test.RollSpec.spec
+  describe "Skills and people" Test.SkillsPeopleSpec.spec
   describe "Adapter.ICal" Test.ICalSpec.spec
   describe "Work log" Test.WorkLogSpec.spec
   describe "Wire format" Test.WireSpec.spec

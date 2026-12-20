@@ -120,6 +120,7 @@ jsonServer env =
               ]
           , viewShareBase = configShareBase (envConfig env)
           , viewRolls = Map.elems (libRolls lib)
+          , viewPeople = Map.elems (libPeople lib)
           , viewDayCounts = dayCounts lib
           }
 

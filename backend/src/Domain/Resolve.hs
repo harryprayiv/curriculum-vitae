@@ -159,8 +159,14 @@ resolveWith position lib profile target marks override recipient =
   where
     resolved = map resolveSection (orderSections override (profileSections profile))
 
-    -- Step 7.
-    kept7 = filter (not . emptyBody . rsBody) (map fst resolved)
+    -- Step 7. Skills and references sections are filled in step 7c, once
+    -- the document's entries are known, so they are kept here.
+    kept7 = filter (\s -> filledLater s || not (emptyBody (rsBody s))) (map fst resolved)
+
+    filledLater s = case sectionBinding <$> Map.lookup (rsId s) sectionsById of
+      Just (BindSkills {}) -> True
+      Just BindReferences -> True
+      _ -> False
 
     -- Step 7b. Rolls (D45), walked in document order. An entry that is in
     -- the document in full, or already listed by an earlier roll, is not
@@ -172,6 +178,8 @@ resolveWith position lib profile target marks override recipient =
 
     rollSection claimed s = case rsBody s of
       ParagraphsBody _ -> (claimed, (s, []))
+      SkillsBody _ -> (claimed, (s, []))
+      ReferencesBody _ -> (claimed, (s, []))
       EntriesBody es ->
         let (claimed', done) = List.mapAccumL rollOne claimed es
          in (claimed', (s {rsBody = EntriesBody (map fst done)}, concatMap snd done))
@@ -208,8 +216,99 @@ resolveWith position lib profile target marks override recipient =
     days = daysWorked lib
     dayCount e = Map.findWithDefault 0 e days
 
+    -- Step 7c. Skills (D50) and references (D52), from the entries the
+    -- document holds after rolls. A section that ends up empty is dropped.
+    derived = filter (not . emptyBody . rsBody) (map derive sections)
+
+    sectionsById = Map.fromList [(sectionId x, x) | x <- profileSections profile]
+
+    derive s = case sectionBinding <$> Map.lookup (rsId s) sectionsById of
+      Just (BindSkills spaces evidenced) ->
+        s {rsBody = SkillsBody (skillLines (sectionsById Map.! rsId s) spaces evidenced)}
+      Just BindReferences -> s {rsBody = ReferencesBody (references (sectionsById Map.! rsId s))}
+      _ -> s
+
+    -- Every entry in the document in full or in a roll, in document order,
+    -- each once.
+    documentOrder =
+      List.nub (concat [reId re : map riEntry (reRoll re) | s <- sections, EntriesBody es <- [rsBody s], re <- es])
+
+    -- The tags each such entry shows: its own and those of its printed
+    -- bullets.
+    shownTags =
+      Map.fromListWith
+        (<>)
+        ( [ (reId re, concatMap bulletTagsOf (reBullets re))
+          | s <- sections
+          , EntriesBody es <- [rsBody s]
+          , re <- es
+          ]
+            <> [(e, []) | e <- documentOrder]
+        )
+    bulletTagsOf rb = maybe [] bulletTags (Map.lookup (rbId rb) (libBullets lib))
+    evidence t =
+      length
+        [ ()
+        | (e, bulletTagList) <- Map.toList shownTags
+        , t `elem` (maybe [] entryTags (Map.lookup e (libEntries lib)) <> bulletTagList)
+        ]
+
+    -- Tags of the bound namespaces that the section query admits on their
+    -- own, without a negative weight, and with evidence when asked. Best
+    -- first: weight, then evidence, then name, then id. Lines follow the
+    -- first appearance of each group in that order.
+    skillLines section spaces evidenced =
+      let ranked =
+            List.sortBy
+              (comparing (\(tag, w, ev) -> (Down w, Down ev, T.toLower (tagValue tag), tagId tag)))
+              [ (tag, w, ev)
+              | tag <- Map.elems (libTags lib)
+              , tagNamespace tag `elem` spaces
+              , admits (sectionQuery section) [tagId tag]
+              , let w = scoreTags target [tagId tag]
+              , w >= 0
+              , let ev = evidence (tagId tag)
+              , not evidenced || ev > 0
+              ]
+          kept = take (sectionMaxEntries section) ranked
+          groupOrder = List.nub [tagGroup tag | (tag, _, _) <- kept]
+       in [ SkillLine g [ResolvedSkill (tagId tag) (tagValue tag) ev w | (tag, w, ev) <- kept, tagGroup tag == g]
+          | g <- groupOrder
+          ]
+
+    -- People who agreed to be references and whose tags the section query
+    -- admits. Most shared entries in this document first, then name, then
+    -- id. Contact details only for people who allow them.
+    references section =
+      let workedOn p =
+            [ entryTitle e
+            | i <- documentOrder
+            , i `elem` personEntries p
+            , Just e <- [Map.lookup i (libEntries lib)]
+            ]
+          ranked =
+            List.sortBy
+              (comparing (\p -> (Down (length (workedOn p)), personName p, personId p)))
+              [ p
+              | p <- Map.elems (libPeople lib)
+              , Agreed _ <- [personReference p]
+              , admits (sectionQuery section) (personTags p)
+              ]
+       in [ ResolvedReference
+              { refPerson = personId p
+              , refName = personName p
+              , refRelationship = personRelationship p
+              , refTitle = personTitle p
+              , refOrganisation = personOrganisation p
+              , refEmail = if personShareContact p then personEmail p else Nothing
+              , refPhone = if personShareContact p then personPhone p else Nothing
+              , refWorkedOn = workedOn p
+              }
+          | p <- take (sectionMaxEntries section) ranked
+          ]
+
     -- Step 6b, applied to every text that survived trimming.
-    filled = map fillSection sections
+    filled = map fillSection derived
 
     fillSection :: ResolvedSection -> (ResolvedSection, [ResolveWarning])
     fillSection s = case rsBody s of
@@ -219,6 +318,8 @@ resolveWith position lib profile target marks override recipient =
       ParagraphsBody ps ->
         let done = [fillOne (ParagraphRef (rpId p)) (rpText p) (\t -> p {rpText = t}) | p <- ps]
          in (s {rsBody = ParagraphsBody (map fst done)}, concatMap snd done)
+      SkillsBody _ -> (s, [])
+      ReferencesBody _ -> (s, [])
 
     fillEntry :: ResolvedEntry -> (ResolvedEntry, [ResolveWarning])
     fillEntry e =
@@ -240,6 +341,8 @@ resolveWith position lib profile target marks override recipient =
     emptyBody = \case
       EntriesBody es -> null es
       ParagraphsBody ps -> null ps
+      SkillsBody ls -> null ls
+      ReferencesBody rs -> null rs
 
     markOf item = Map.lookup item marks
     excluded item = markOf item == Just Excluded
@@ -282,6 +385,8 @@ resolveWith position lib profile target marks override recipient =
               <> concatMap snd built
          in
           (ResolvedSection (sectionId section) (sectionHeading section) (EntriesBody (map fst built)), warnings)
+      BindSkills {} -> (ResolvedSection (sectionId section) (sectionHeading section) (SkillsBody []), [])
+      BindReferences -> (ResolvedSection (sectionId section) (sectionHeading section) (ReferencesBody []), [])
       BindParagraphs ->
         let
           candidates =
@@ -417,6 +522,8 @@ resolveWith position lib profile target marks override recipient =
               ]
           ParagraphsBody ps ->
             concatMap (\rp -> lintOne LintParagraphs (ParagraphRef (rpId rp)) (rpText rp)) ps
+          SkillsBody _ -> []
+          ReferencesBody _ -> []
         | s <- map fst filled
         ]
 
@@ -441,6 +548,8 @@ sectionItems s = case rsBody s of
   EntriesBody es ->
     concatMap (\re -> EntryRef (reId re) : map (BulletRef . rbId) (reBullets re) <> map (EntryRef . riEntry) (reRoll re)) es
   ParagraphsBody ps -> map (ParagraphRef . rpId) ps
+  SkillsBody _ -> []
+  ReferencesBody _ -> []
 
 -- Every item that appears in a resolved document.
 includedItems :: ResolvedDocument -> [ItemRef]

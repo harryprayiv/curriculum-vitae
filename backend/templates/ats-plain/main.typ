@@ -91,6 +91,32 @@
         }
       })
     }
+  } else if s.rsBody.tag == "SkillsBody" {
+    for l in s.rsBody.contents {
+      block(above: 0.5em, below: 0.5em, {
+        if l.slGroup != none { text(weight: "bold", l.slGroup + ": ") }
+        l.slSkills.map(k => k.skName).join(", ")
+      })
+    }
+  } else if s.rsBody.tag == "ReferencesBody" {
+    for r in s.rsBody.contents {
+      block(above: 0.9em, below: 0.9em, {
+        text(weight: "bold", r.refName)
+        let role = (r.refTitle, r.refOrganisation).filter(x => x != none)
+        if role.len() > 0 { [, ] + role.join(", ") }
+        linebreak()
+        r.refRelationship
+        if r.refWorkedOn.len() > 0 {
+          linebreak()
+          text(size: 9.5pt, "Worked together on " + r.refWorkedOn.join(", "))
+        }
+        let contact = (r.refEmail, r.refPhone).filter(x => x != none)
+        if contact.len() > 0 {
+          linebreak()
+          contact.join(" | ")
+        }
+      })
+    }
   } else {
     for p in s.rsBody.contents {
       par(p.rpText.resolvedText)

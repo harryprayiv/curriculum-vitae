@@ -20,6 +20,7 @@ import Pages.Profiles as Profiles
 import Pages.Settings as Settings
 import Pages.Snapshots as Snapshots
 import Pages.Targets as Targets
+import Pages.People as People
 import Pages.WorkLog as WorkLog
 import Pages.Vocabulary as Vocabulary
 import Route (Route(..), nav, route)
@@ -59,6 +60,7 @@ main = do
       Applications -> Applications.page store
       Import -> Import.page store
       WorkLog -> WorkLog.page store
+      People -> People.page store
       Coverage -> Coverage.page store
       Settings -> Settings.page store
 
