@@ -3,28 +3,71 @@
 #   cv-db-start   start a private PostgreSQL in .dev/pg, socket only, and
 #                 create the curriculum_vitae database
 #   cv-db-stop    stop it
+#   cv-backup     dump the dev database into a directory and verify the
+#                 dump by restoring it into a scratch database. The
+#                 directory is the argument, or the first line of
+#                 .dev/backup-dir. Keeps the newest 30 dumps there, or the
+#                 number in .dev/backup-keep.
+#   cv-restore    restore a dump into the dev database. The database it
+#                 replaces is kept under another name, never dropped.
 #   cv-frontend   compile the frontend and bundle it into frontend/dist
 #   cv-run        run the backend against the dev database, serving
-#                 frontend/dist on http://127.0.0.1:8080. A GitHub token in
-#                 .dev/github-token, a TMDb key in .dev/tmdb-key and the
-#                 work calendar's published link in .dev/work-calendar-url
-#                 are used when those files exist.
+#                 frontend/dist on http://127.0.0.1:8080. When
+#                 .dev/backup-dir exists it runs cv-backup first. A GitHub
+#                 token in .dev/github-token, a TMDb key in .dev/tmdb-key
+#                 and the work calendar's published link in
+#                 .dev/work-calendar-url are used when those files exist.
 #   cv-test       run the backend tests
 { pkgs, name, psCommand }:
 
 let
+  inherit (pkgs) lib;
+
+  postgresql = pkgs.postgresql;
+  major = lib.versions.major postgresql.version;
+  tools = import ./backup.nix { inherit pkgs postgresql; };
+
   root = ''
     ROOT="$(${pkgs.git}/bin/git rev-parse --show-toplevel 2>/dev/null || pwd)"
     DEV="$ROOT/.dev"
     mkdir -p "$DEV"
   '';
 
+  # A PostgreSQL data directory opens only with the major version that
+  # made it. A nixpkgs update can move pkgs.postgresql to a new major, and
+  # then this shell cannot start .dev/pg. Nothing is lost when that
+  # happens; this guard stops before touching the directory and prints the
+  # steps that move the data across with cv-backup and cv-restore.
+  versionGuard = ''
+    export PGDATA="$DEV/pg"
+    if [ -f "$PGDATA/PG_VERSION" ]; then
+      made="$(cat "$PGDATA/PG_VERSION")"
+      if [ "$made" != "${major}" ]; then
+        cat >&2 <<EOF
+    The database in $PGDATA was made by PostgreSQL $made.
+    This shell has PostgreSQL ${major}, which cannot open it. Nothing was changed.
+
+    To move the data to PostgreSQL ${major}, run these from the repository, in order:
+      nix shell nixpkgs#postgresql_$made --command pg_ctl --pgdata=$PGDATA --log=$PGDATA/server.log start
+      cv-backup
+      nix shell nixpkgs#postgresql_$made --command pg_ctl --pgdata=$PGDATA stop
+      mv $PGDATA $PGDATA-$made
+      cv-db-start
+      cv-restore <the dump that cv-backup printed>
+
+    cv-backup uses pg_dump ${major}, which reads older servers. The old directory stays at $PGDATA-$made until you remove it.
+    EOF
+        exit 1
+      fi
+    fi
+  '';
+
   cv-db-start = pkgs.writeShellApplication {
     name = "cv-db-start";
-    runtimeInputs = [ pkgs.postgresql pkgs.coreutils ];
+    runtimeInputs = [ postgresql pkgs.coreutils pkgs.gnugrep ];
     text = ''
       ${root}
-      export PGDATA="$DEV/pg"
+      ${versionGuard}
       if [ ! -f "$PGDATA/PG_VERSION" ]; then
         initdb --auth=trust --username="$USER" --encoding=UTF8 >/dev/null
         {
@@ -38,16 +81,67 @@ let
       if ! psql --host="$PGDATA" --dbname=postgres --tuples-only --command="SELECT 1 FROM pg_database WHERE datname = 'curriculum_vitae'" | grep -q 1; then
         createdb --host="$PGDATA" curriculum_vitae
       fi
-      echo "PostgreSQL is running. Socket directory: $PGDATA"
+      echo "PostgreSQL ${major} is running. Socket directory: $PGDATA"
     '';
   };
 
   cv-db-stop = pkgs.writeShellApplication {
     name = "cv-db-stop";
-    runtimeInputs = [ pkgs.postgresql ];
+    runtimeInputs = [ postgresql pkgs.coreutils ];
     text = ''
       ${root}
-      PGDATA="$DEV/pg" pg_ctl stop --wait
+      ${versionGuard}
+      pg_ctl stop --wait
+    '';
+  };
+
+  cv-backup = pkgs.writeShellApplication {
+    name = "cv-backup";
+    runtimeInputs = [ tools.backup postgresql pkgs.coreutils ];
+    text = ''
+      ${root}
+      host="$DEV/pg"
+      if [ "$#" -gt 1 ]; then
+        echo "usage: cv-backup [DIRECTORY]" >&2
+        exit 2
+      fi
+      directory="''${1:-}"
+      if [ -z "$directory" ] && [ -s "$DEV/backup-dir" ]; then
+        directory="$(head -n 1 "$DEV/backup-dir")"
+      fi
+      if [ -z "$directory" ]; then
+        echo "Name a directory: cv-backup DIRECTORY." >&2
+        echo "Or write one into $DEV/backup-dir; it becomes the default, and cv-run then backs up at every start." >&2
+        exit 2
+      fi
+      directory="''${directory/#\~/$HOME}"
+      keep=30
+      if [ -s "$DEV/backup-keep" ]; then
+        keep="$(head -n 1 "$DEV/backup-keep")"
+      fi
+      if ! pg_isready --host="$host" --quiet; then
+        echo "The dev database is not running. Start it with cv-db-start." >&2
+        exit 1
+      fi
+      exec cv-pg-backup --host "$host" --database curriculum_vitae --directory "$directory" --keep "$keep"
+    '';
+  };
+
+  cv-restore = pkgs.writeShellApplication {
+    name = "cv-restore";
+    runtimeInputs = [ tools.restore postgresql pkgs.coreutils ];
+    text = ''
+      ${root}
+      ${versionGuard}
+      if [ "$#" -ne 1 ]; then
+        echo "usage: cv-restore FILE" >&2
+        exit 2
+      fi
+      if ! pg_isready --host="$PGDATA" --quiet; then
+        echo "The dev database is not running. Start it with cv-db-start." >&2
+        exit 1
+      fi
+      exec cv-pg-restore --host "$PGDATA" --database curriculum_vitae "$1"
     '';
   };
 
@@ -69,9 +163,17 @@ let
 
   cv-run = pkgs.writeShellApplication {
     name = "cv-run";
-    runtimeInputs = [ pkgs.typst pkgs.coreutils ];
+    runtimeInputs = [ pkgs.typst pkgs.coreutils cv-backup ];
     text = ''
       ${root}
+      if [ -s "$DEV/backup-dir" ]; then
+        echo "Backing up before start, into the directory named in $DEV/backup-dir"
+        if ! cv-backup; then
+          echo "WARNING: the backup above failed. Starting anyway; run cv-backup by hand once the cause is fixed." >&2
+        fi
+      else
+        echo "No backup directory in $DEV/backup-dir: cv-run does not back up at start"
+      fi
       if [ ! -f "$DEV/share-secret" ]; then
         head -c 48 /dev/urandom > "$DEV/share-secret"
         chmod 600 "$DEV/share-secret"
@@ -112,5 +214,5 @@ let
 
 in
 {
-  scripts = [ cv-db-start cv-db-stop cv-frontend cv-run cv-test ];
+  scripts = [ cv-db-start cv-db-stop cv-backup cv-restore cv-frontend cv-run cv-test ];
 }

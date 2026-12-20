@@ -2099,3 +2099,13 @@ open question "Should re-import compare bullets? Options under discussion: no (n
 -- D53 The user found "register" unclear. Screens and messages say
 --     "audience"; the code, the events and this spec keep Register, so
 --     stored events are unchanged.
+-- D54 Backups are whole-database dumps, not an export of the event log.
+--     The library is the event log, but snapshots with their PDFs, share
+--     tokens, applications and import staging are ordinary tables that a
+--     log export would leave out, and one dump restores all of them in one
+--     step. Every dump is restored into a scratch database and dumped
+--     again before it is kept, and the two must match, so a dump that does
+--     not restore is reported as an error when it is made. A restore goes
+--     into a new database and swaps names in one transaction, keeping the
+--     database it replaced. Backups are operations, outside the domain
+--     model: no rule or surface in this spec changes.

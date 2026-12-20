@@ -5,6 +5,18 @@
 #   services.curriculum-vitae.editor.host = "192.168.1.10";
 #   services.curriculum-vitae.editor.openFirewallInterfaces = [ "enp3s0" ];
 #
+# Backups are on by default: a verified dump into backup.directory every
+# day, keeping the newest 30. Restore one with
+#
+#   sudo systemctl stop curriculum-vitae
+#   sudo -u postgres curriculum-vitae-restore /var/backup/curriculum-vitae/curriculum-vitae-<time>.dump
+#   sudo systemctl start curriculum-vitae
+#
+# On a machine whose root is wiped at boot, the PostgreSQL data directory
+# and backup.directory must both be persisted. When environment.persistence
+# (the impermanence module) is in use and either is missing from it, this
+# module adds a warning to the build.
+#
 # The editor has no authentication. This module never opens the editor
 # port on every interface: it is opened only on the interfaces listed in
 # editor.openFirewallInterfaces. The share port is opened only when
@@ -17,6 +29,39 @@ let
   system = pkgs.stdenv.hostPlatform.system;
   extras = self.legacyPackages.${system}.curriculum-vitae;
   inherit (lib) mkEnableOption mkIf mkOption types;
+
+  # The dump tools come from the PostgreSQL the server runs.
+  tools = import ./backup.nix {
+    inherit pkgs;
+    postgresql = config.services.postgresql.package;
+  };
+
+  restoreCommand = pkgs.writeShellApplication {
+    name = "curriculum-vitae-restore";
+    runtimeInputs = [ tools.restore pkgs.coreutils ];
+    text = ''
+      if [ "$(id -un)" != "postgres" ]; then
+        echo "Run this as the postgres user: sudo -u postgres curriculum-vitae-restore FILE" >&2
+        exit 1
+      fi
+      if [ "$#" -ne 1 ]; then
+        echo "usage: curriculum-vitae-restore FILE" >&2
+        exit 2
+      fi
+      exec cv-pg-restore --host /run/postgresql --database curriculum-vitae --owner curriculum-vitae "$1"
+    '';
+  };
+
+  # Whether a path is inside a directory listed in environment.persistence.
+  # The option exists only when the impermanence module is imported.
+  persistenceStores = lib.filter (store: store.enable or true) (lib.attrValues (config.environment.persistence or { }));
+  persisted = path: lib.any
+    (store: lib.any
+      (entry:
+        let dir = if builtins.isString entry then entry else entry.directory;
+        in path == dir || lib.hasPrefix (dir + "/") path)
+      (store.directories or [ ]))
+    persistenceStores;
 in
 {
   options.services.curriculum-vitae = {
@@ -83,6 +128,29 @@ in
         type = types.listOf types.str;
         default = [ ];
         description = "LAN interfaces on which to open the editor port.";
+      };
+    };
+
+    backup = {
+      enable = mkOption {
+        type = types.bool;
+        default = true;
+        description = "Dump the database on a schedule. Each dump is restored into a scratch database and dumped again before it is kept, and the two must match.";
+      };
+      directory = mkOption {
+        type = types.str;
+        default = "/var/backup/curriculum-vitae";
+        description = "Where dumps are written, owned by postgres with mode 0700. Persist it on a machine whose root is wiped at boot, and copy it off the machine as well.";
+      };
+      startAt = mkOption {
+        type = types.str;
+        default = "daily";
+        description = "When to back up, as a systemd calendar expression.";
+      };
+      keep = mkOption {
+        type = types.ints.positive;
+        default = 30;
+        description = "How many dumps to keep in the directory. Older ones are deleted after each good backup.";
       };
     };
 
@@ -162,6 +230,46 @@ in
         LockPersonality = true;
       };
     };
+
+    environment.systemPackages = [ restoreCommand ];
+
+    systemd.tmpfiles.rules = lib.optional cfg.backup.enable "d ${cfg.backup.directory} 0700 postgres postgres - -";
+
+    systemd.services.curriculum-vitae-backup = mkIf cfg.backup.enable {
+      description = "Back up the curriculum-vitae database";
+      after = [ "postgresql.service" ];
+      requires = [ "postgresql.service" ];
+      startAt = cfg.backup.startAt;
+      script = ''
+        ${tools.backup}/bin/cv-pg-backup --host /run/postgresql --database curriculum-vitae --directory ${lib.escapeShellArg cfg.backup.directory} --keep ${toString cfg.backup.keep}
+      '';
+      serviceConfig = {
+        Type = "oneshot";
+        User = "postgres";
+        Group = "postgres";
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ReadWritePaths = [ cfg.backup.directory ];
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectControlGroups = true;
+        RestrictAddressFamilies = [ "AF_UNIX" ];
+        LockPersonality = true;
+      };
+    };
+
+    systemd.timers.curriculum-vitae-backup = mkIf cfg.backup.enable {
+      timerConfig.Persistent = true;
+    };
+
+    warnings =
+      lib.optional (persistenceStores != [ ] && !persisted config.services.postgresql.dataDir)
+        "services.curriculum-vitae: environment.persistence is in use but does not list ${config.services.postgresql.dataDir} or a directory above it. The curriculum-vitae database will be wiped at boot."
+      ++ lib.optional (persistenceStores != [ ] && cfg.backup.enable && !persisted cfg.backup.directory)
+        "services.curriculum-vitae: environment.persistence is in use but does not list ${cfg.backup.directory} or a directory above it. The curriculum-vitae backups will be wiped at boot.";
 
     networking.firewall.interfaces = lib.genAttrs cfg.editor.openFirewallInterfaces (_: {
       allowedTCPPorts = [ cfg.editor.port ];

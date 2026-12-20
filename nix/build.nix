@@ -105,7 +105,7 @@ let
           pkgs.postgresql
         ] ++ dev.scripts;
         shellHook = ''
-          echo "curriculum-vitae dev shell. Commands: cv-db-start, cv-db-stop, cv-frontend, cv-run, cv-test"
+          echo "curriculum-vitae dev shell. Commands: cv-db-start, cv-db-stop, cv-backup, cv-restore, cv-frontend, cv-run, cv-test"
         '';
       };
 
