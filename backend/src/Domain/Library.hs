@@ -47,7 +47,7 @@ data Library = Library
 emptyLibrary :: Library
 emptyLibrary =
   Library
-    { libIdentity = Identity "" []
+    { libIdentity = Identity "" [] Nothing Nothing
     , libTags = Map.empty
     , libRegisters = Map.empty
     , libEntries = Map.empty

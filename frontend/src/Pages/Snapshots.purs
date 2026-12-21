@@ -14,6 +14,7 @@ import Effect (Effect)
 import Store (Store, ask, loaded)
 import Types.Core (documentKindName)
 import Types.Publish (SnapshotSummary, isRevoked)
+import UI.Downloads (downloads)
 import UI.Field (smallButton)
 import UI.Shell as Shell
 import Utils.Hot (newHot)
@@ -39,9 +40,10 @@ page store = do
                       [ text_ (documentKindName s.summaryKind <> ": " <> s.summaryProfileName <> " for " <> s.summaryTargetName) ]
                   , Shell.row
                       [ Shell.muted ("Published " <> s.summaryPublishedAt)
-                      , D.a [ DA.href_ (Api.pdfPath s.summaryId), DA.target_ "_blank" ] [ text_ "PDF" ]
+                      , D.a [ DA.href_ (Api.pdfPath s.summaryId), DA.target_ "_blank" ] [ text_ "Open the PDF" ]
                       , smallButton "New share link" (issue s)
                       ]
+                  , downloads s.summaryId
                   , D.ul_
                       ( s.summaryTokens <#> \t ->
                           D.li_

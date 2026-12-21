@@ -22,10 +22,13 @@ import qualified Data.Text as T
 
 import Domain.Library
 import Domain.Lint (lintText)
+import Domain.Address (homeLines, placeLine, postalLines)
+import Domain.Sheet (dateText, styleSheet)
 import Domain.Query (satisfies)
 import Types.Compose
 import Types.Core
 import Types.Id (Id)
+import Types.Style (Style (..), defaultStyle)
 
 -- Resolution for a draft. The only failure is a draft that names a Profile
 -- or Target that does not exist; resolveWith itself is total.
@@ -152,11 +155,17 @@ resolveWith position lib profile target marks override recipient =
     , rdPosition = position
     , rdIdentity = libIdentity lib
     , rdRecipient = recipient
+    , rdStyle = Just (styleSheet style)
+    , rdAddress = Just (homeLines (identityHome (libIdentity lib)) (identityPlace (libIdentity lib)))
+    , rdRecipientAddress = Just (maybe [] postalLines (recipient >>= recipientAddress))
     , rdSections = map fst filled
     , rdWarnings = concatMap snd resolved <> rollWarnings <> ineffective <> repeated <> concatMap snd filled
     , rdLint = lint
     }
   where
+    -- A profile with no style prints as documents did before styles.
+    style = maybe defaultStyle id (profileStyle profile)
+
     resolved = map resolveSection (orderSections override (profileSections profile))
 
     -- Step 7. Skills and references sections are filled in step 7c, once
@@ -465,9 +474,12 @@ resolveWith position lib profile target marks override recipient =
             , reKind = entryKind e
             , reTitle = entryTitle e
             , reOrganisation = entryOrganisation e
-            , reLocation = entryLocation e
+            , reLocation = case entryPlace e of
+                Just place -> Just (placeLine (stylePlaces style) place)
+                Nothing -> entryLocation e
             , reUrl = entryUrl e
             , reDates = entryDates e
+            , reDateText = Just (dateText (styleDates style) (entryDates e))
             , reDescription = description
             , reBullets =
                 [ ResolvedBullet (bulletId b) text (rankedScore br) (rankedPinned br)

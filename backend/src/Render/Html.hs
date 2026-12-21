@@ -1,145 +1,121 @@
 module Render.Html (
   sharePage,
+  standalonePage,
   notFoundPage,
-  formatDates,
-  formatDay,
-  rollLine,
-  skillLineText,
 ) where
 
 import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Lazy as LT
-import Data.Time (Day, toGregorian)
 
-import Types.Compose
-import Types.Core
+import Render.Outline
+import Types.Style (StyleSheet (..))
 
 -- The page the share route serves for a snapshot. It is built from the
--- stored ResolvedDocument and nothing else: no script, no link back to the
--- editor, no identifier other than what the document itself contains.
-sharePage :: Text -> ResolvedDocument -> LT.Text
-sharePage pdfHref document =
+-- stored document and nothing else: no script, no link back to the editor,
+-- no identifier other than what the document itself contains. The one
+-- link is to the PDF of the same snapshot.
+sharePage :: Text -> Outline -> LT.Text
+sharePage pdfHref = page (Just pdfHref)
+
+-- The same page with no link in it, as a file to keep or to convert. It is
+-- also what the office formats are converted from, so it uses headings,
+-- paragraphs and lists and no layout tables.
+standalonePage :: Outline -> LT.Text
+standalonePage = page Nothing
+
+page :: Maybe Text -> Outline -> LT.Text
+page pdfHref o =
   LT.fromStrict . T.concat $
     [ "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
     , "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
     , "<meta name=\"robots\" content=\"noindex\">"
-    , "<title>" <> escape (identityName identity) <> "</title>"
-    , "<style>" <> style <> "</style></head><body><main>"
-    , "<header><h1>" <> escape (identityName identity) <> "</h1>"
-    , "<p class=\"contact\">" <> T.intercalate " &middot; " (map contact (identityContacts identity)) <> "</p></header>"
-    , letterHead
-    , T.concat (map section (rdSections document))
-    , "<footer><a href=\"" <> escape pdfHref <> "\">Download PDF</a></footer>"
+    , "<title>" <> escape (outName o) <> "</title>"
+    , "<style>" <> style (outSheet o) <> "</style></head><body><main>"
+    , "<header><h1>" <> escape (outName o) <> "</h1>"
+    , "<p class=\"contact\">" <> T.intercalate " &middot; " (map escape (outContacts o)) <> "</p>"
+    , if null (outAddress o) then "" else "<p class=\"contact\">" <> escape (T.intercalate ", " (outAddress o)) <> "</p>"
+    , "</header>"
+    , letter
+    , T.concat (map section (outSections o))
+    , maybe "" (\href -> "<footer><a href=\"" <> escape href <> "\">Download PDF</a></footer>") pdfHref
     , "</main></body></html>"
     ]
   where
-    identity = rdIdentity document
-
-    -- Only a cover letter shows who it is addressed to.
-    letterHead = case (rdKind document, rdRecipient document) of
-      (CoverLetter, Just r) ->
+    letter = case outLetter o of
+      Nothing -> ""
+      Just l ->
         T.concat
-          [ "<div class=\"recipient\"><p>" <> escape (formatDay (recipientDate r)) <> "</p><p>"
-          , maybe "" (\c -> escape c <> "<br>") (recipientContact r)
-          , escape (recipientCompany r)
-          , "</p><p>Re: " <> escape (recipientRole r) <> "</p></div>"
+          [ "<div class=\"recipient\"><p>" <> escape (letterDate l) <> "</p><p>"
+          , T.intercalate "<br>" (map escape (letterTo l))
+          , "</p><p>Re: " <> escape (letterRe l) <> "</p></div>"
           ]
-      _ -> ""
-
-    contact line = escape (contactValue line)
 
     section s =
-      "<section><h2>" <> escape (rsHeading s) <> "</h2>" <> body (rsBody s) <> "</section>"
+      "<section><h2>" <> escape (osHeading s) <> "</h2>" <> T.concat (map block (osBlocks s)) <> "</section>"
 
-    body = \case
-      EntriesBody entries -> T.concat (map entry entries)
-      ParagraphsBody paragraphs -> T.concat ["<p>" <> escape (resolvedText (rpText p)) <> "</p>" | p <- paragraphs]
-      SkillsBody ls -> T.concat ["<p class=\"skills\">" <> escape (skillLineText l) <> "</p>" | l <- ls]
-      ReferencesBody rs -> T.concat (map reference rs)
+    block b = case b of
+      EntryBlock {} ->
+        T.concat
+          [ "<article><h3>" <> escape (entryHeading b) <> "</h3>"
+          , meta (catMaybes [present (blockDates b), blockWhere b, blockUrl b])
+          , maybe "" (\d -> "<p>" <> escape d <> "</p>") (blockText b)
+          , if null (blockBullets b)
+              then ""
+              else "<ul>" <> T.concat ["<li>" <> escape t <> "</li>" | t <- blockBullets b] <> "</ul>"
+          , maybe "" (\r -> "<p class=\"roll\">" <> escape r <> "</p>") (blockRoll b)
+          , "</article>"
+          ]
+      ParagraphBlock t -> "<p>" <> escape t <> "</p>"
+      SkillsBlock group skills ->
+        "<p class=\"skills\">"
+          <> maybe "" (\g -> "<strong>" <> escape g <> ":</strong> ") group
+          <> escape (T.intercalate ", " skills)
+          <> "</p>"
+      ReferenceBlock {} ->
+        T.concat
+          [ "<article><h3>" <> escape (entryHeading b) <> "</h3>"
+          , "<p>" <> escape (blockRelationship b) <> "</p>"
+          , maybe "" (\w -> "<p class=\"roll\">" <> escape w <> "</p>") (blockWorkedOn b)
+          , meta (blockContact b)
+          , "</article>"
+          ]
 
-    reference r =
-      T.concat
-        [ "<article><h3>" <> escape (refName r) <> "</h3>"
-        , "<div class=\"where\">" <> escape (T.intercalate ", " (catMaybes [refTitle r, refOrganisation r])) <> "</div>"
-        , "<p>" <> escape (refRelationship r) <> "</p>"
-        , if null (refWorkedOn r) then "" else "<p class=\"roll\">Worked together on " <> escape (T.intercalate ", " (refWorkedOn r)) <> "</p>"
-        , T.concat ["<div class=\"where\">" <> escape v <> "</div>" | Just v <- [refEmail r, refPhone r]]
-        , "</article>"
-        ]
+    meta parts =
+      if null parts then "" else "<p class=\"meta\">" <> T.intercalate " &middot; " (map escape parts) <> "</p>"
 
-    entry e =
-      T.concat
-        [ "<article><div class=\"head\"><h3>" <> escape (reTitle e)
-        , maybe "" (\o -> ", " <> escape o) (reOrganisation e)
-        , "</h3><span class=\"dates\">" <> escape (formatDates (reDates e)) <> "</span></div>"
-        , maybe "" (\l -> "<div class=\"where\">" <> escape l <> "</div>") (reLocation e)
-        , maybe "" (\d -> "<p>" <> escape (resolvedText d) <> "</p>") (reDescription e)
-        , if null (reBullets e)
-            then ""
-            else "<ul>" <> T.concat ["<li>" <> escape (resolvedText (rbText b)) <> "</li>" | b <- reBullets e] <> "</ul>"
-        , if null (reRoll e) then "" else "<p class=\"roll\">" <> escape (rollLine (reRoll e)) <> "</p>"
-        , "</article>"
-        ]
+    present t = if T.null t then Nothing else Just t
 
-    style =
-      "body{font-family:Georgia,serif;color:#1a1a1a;margin:0;background:#f4f2ee}\
-      \main{max-width:46rem;margin:2rem auto;padding:2.5rem 3rem;background:#fff}\
-      \h1{font-size:1.9rem;margin:0}h2{font-size:1rem;letter-spacing:.08em;text-transform:uppercase;\
-      \border-bottom:1px solid #999;padding-bottom:.2rem;margin:1.6rem 0 .6rem}\
-      \h3{font-size:1rem;margin:0}.contact{margin:.3rem 0 0;color:#444}\
-      \.head{display:flex;justify-content:space-between;gap:1rem}.dates,.where{color:#555;font-size:.9rem}\
-      \article{margin-bottom:.9rem}p{margin:.3rem 0;line-height:1.45}ul{margin:.3rem 0;padding-left:1.2rem}\
-      \li{line-height:1.45}footer{margin-top:2rem;font-size:.9rem}.recipient{margin-top:1.6rem}\
-      \.roll{font-size:.9rem;color:#333}"
-
--- A skills line: "Lighting control: grandMA3, ETC Eos", or the skills alone
--- when they have no group.
-skillLineText :: SkillLine -> Text
-skillLineText l = maybe "" (<> ": ") (slGroup l) <> T.intercalate ", " (map skName (slSkills l))
-
--- A roll as one line: "Patriots Day (2016), Ted 2 (2015)". An undated
--- entry is its title alone.
-rollLine :: [RollItem] -> Text
-rollLine = T.intercalate ", " . map item
+-- The page's own stylesheet. The accent colour and the scale come from the
+-- document's style sheet; the fonts are generic families, because the page
+-- may load nothing from anywhere.
+style :: StyleSheet -> Text
+style sheet =
+  T.concat
+    [ ":root{--accent:" <> sheetAccent sheet <> ";--scale:" <> T.pack (show (sheetScale sheet)) <> "}"
+    , "body{font-family:" <> family <> ";color:#1a1a1a;margin:0;background:#f4f2ee;font-size:calc(16px*var(--scale))}"
+    , "main{max-width:46rem;margin:2rem auto;padding:2.5rem 3rem;background:#fff}"
+    , "h1{font-size:1.9rem;margin:0;color:var(--accent)}"
+    , "h2{font-size:1rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);"
+    , "border-bottom:1px solid var(--accent);padding-bottom:.2rem;margin:1.6rem 0 .6rem}"
+    , "h3{font-size:1rem;margin:0}.contact{margin:.3rem 0 0;color:#444}"
+    , ".meta{color:#555;font-size:.9rem;margin:.1rem 0}"
+    , "article{margin-bottom:.9rem}p{margin:.3rem 0;line-height:1.45}ul{margin:.3rem 0;padding-left:1.2rem}"
+    , "li{line-height:1.45}footer{margin-top:2rem;font-size:.9rem}.recipient{margin-top:1.6rem}"
+    , ".roll{font-size:.9rem;color:#333}"
+    , "@media (max-width:40rem){main{margin:0;padding:1.5rem 1.2rem}}"
+    , "@media print{body{background:#fff}main{margin:0;padding:0;max-width:none}footer{display:none}}"
+    ]
   where
-    item i
-      | T.null (riYears i) = riTitle i
-      | otherwise = riTitle i <> " (" <> riYears i <> ")"
-
--- "December 19, 2026".
-formatDay :: Day -> Text
-formatDay day =
-  let (y, m, d) = toGregorian day
-      names =
-        ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-      name = case drop (m - 1) names of
-        (n : _) | m >= 1 -> n
-        _ -> ""
-   in name <> " " <> T.pack (show d) <> ", " <> T.pack (show y)
+    family = case sheetBodyFont sheet of
+      Just "Inter" -> "system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif"
+      _ -> "Georgia,'Times New Roman',serif"
 
 notFoundPage :: LT.Text
 notFoundPage =
   "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Not found</title></head>\
   \<body><p>This link is not valid.</p></body></html>"
-
--- "Mar 2020 to Present", "Mar 2020" for a single month, "2014" for a
--- single year-only date, empty when undated.
-formatDates :: DateRange -> Text
-formatDates = \case
-  Undated -> ""
-  Dated start end -> case end of
-    Present -> month start <> " to Present"
-    Until finish
-      | finish == start -> month start
-      | otherwise -> month start <> " to " <> month finish
-  where
-    month ym = maybe "" (\m -> name m <> " ") (ymMonth ym) <> T.pack (show (ymYear ym))
-    name m = case drop (m - 1) names of
-      (n : _) | m >= 1 -> n
-      _ -> ""
-    names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 escape :: Text -> Text
 escape = T.concatMap $ \case

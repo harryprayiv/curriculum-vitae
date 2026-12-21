@@ -5,6 +5,8 @@ import Prelude
 import Data.Maybe (Maybe)
 import Data.Tuple (Tuple(..))
 import Types.Core (BulletT, DateRange, DocumentKind, EntryKind, EntryT, Id, Identity, ItemRef, Namespace, ParagraphT, PersonT, ProfileT, RegisterT, SectionT, TagT, TargetT)
+import Types.Place (Place)
+import Types.Style (Style, StyleSheet)
 import Types.Wire (contents, readEnum, tagOf, tagged, taggedRecord, taggedWith, unknownTag)
 import Yoga.JSON (class ReadForeign, class WriteForeign, readImpl, writeImpl)
 
@@ -111,6 +113,7 @@ type Profile =
   , profileDocument :: DocumentKind
   , profileTemplate :: String
   , profileSections :: Array Section
+  , profileStyle :: Maybe Style
   }
 
 type Weight = { weightTag :: Id TagT, weightValue :: Int }
@@ -156,6 +159,7 @@ type Recipient =
   , recipientRole :: String
   , recipientContact :: Maybe String
   , recipientDate :: String
+  , recipientAddress :: Maybe Place
   }
 
 type Draft =
@@ -241,6 +245,7 @@ type ResolvedEntry =
   , reLocation :: Maybe String
   , reUrl :: Maybe String
   , reDates :: DateRange
+  , reDateText :: Maybe String
   , reDescription :: Maybe ResolvedText
   , reBullets :: Array ResolvedBullet
   , reRoll :: Array RollItem
@@ -314,6 +319,9 @@ type ResolvedDocument =
   , rdPosition :: Int
   , rdIdentity :: Identity
   , rdRecipient :: Maybe Recipient
+  , rdStyle :: Maybe StyleSheet
+  , rdAddress :: Maybe (Array String)
+  , rdRecipientAddress :: Maybe (Array String)
   , rdSections :: Array ResolvedSection
   , rdWarnings :: Array ResolveWarning
   , rdLint :: Array LintWarning

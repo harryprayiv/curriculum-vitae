@@ -49,6 +49,9 @@ data LibraryView = LibraryView
   , viewRolls :: [Roll]
   , viewPeople :: [Person]
   , viewDayCounts :: [DayCount]
+  , viewPlaceSearch :: Bool
+  -- ^ Whether a geocoder is configured. With none, places are typed by
+  -- hand.
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)

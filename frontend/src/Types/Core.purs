@@ -4,6 +4,7 @@ import Prelude
 
 import Data.Maybe (Maybe)
 import Data.Tuple (Tuple(..))
+import Types.Place (HomeDetail, Place)
 import Types.Wire (contents, readEnum, tagOf, tagged, taggedRecord, taggedWith, unknownTag)
 import Yoga.JSON (class ReadForeign, class WriteForeign, readImpl, writeImpl)
 
@@ -178,12 +179,15 @@ type Register = { registerId :: Id RegisterT, registerName :: String, registerIs
 
 type Variant = { variantRegister :: Id RegisterT, variantText :: String }
 
+-- entryPlace is a structured place. When it is present it is what
+-- documents print, and entryLocation, the free text, is ignored.
 type Entry =
   { entryId :: Id EntryT
   , entryKind :: EntryKind
   , entryTitle :: String
   , entryOrganisation :: Maybe String
   , entryLocation :: Maybe String
+  , entryPlace :: Maybe Place
   , entryUrl :: Maybe String
   , entryDates :: DateRange
   , entryPriority :: Maybe Int
@@ -211,7 +215,14 @@ type Paragraph =
 
 type ContactLine = { contactLabel :: String, contactValue :: String }
 
-type Identity = { identityName :: String, identityContacts :: Array ContactLine }
+-- identityPlace is the user's own address; identityHome says how much of
+-- it documents print. With no identityHome nothing is printed.
+type Identity =
+  { identityName :: String
+  , identityContacts :: Array ContactLine
+  , identityPlace :: Maybe Place
+  , identityHome :: Maybe HomeDetail
+  }
 
 -- What an Id identifies. These types have no values.
 data TagT

@@ -19,12 +19,14 @@ import Deku.DOM.Attributes as DA
 import Deku.DOM.Listeners as DL
 import Deku.Hooks ((<#~>))
 import Effect (Effect)
+import Effect.Now (nowDate)
 import Store (Notice(..), Store, ask)
 import Types.Api (LibraryView)
 import Types.Core (DateRange(..), EntryT, Id(..), RangeEnd(..), WorkDayT, YearMonth, entryKindName, unId)
 import Types.Core (EntryKind(..)) as Kind
 import Types.Events (Command(..))
 import Types.Work (Attribution(..), SuggestReason(..), WorkDay, WorkGroup, WorkLogView)
+import UI.DatePick (dayPicker)
 import UI.Field (button, checkField, dangerButton, selectField, smallButton, textField)
 import UI.Shell as Shell
 import Utils.FileText (readChosenFile)
@@ -56,6 +58,7 @@ blankDay = { date: "", call: "", wrap: "", production: "", location: "", note: "
 -- assigned. Nothing here changes an entry except "Create credit".
 page :: Store -> Effect Nut
 page store = do
+  today <- dayText <$> nowDate
   state <- newHot ({ log: Nothing, library: Nothing } :: { log :: Maybe WorkLogView, library :: Maybe LibraryView })
   open <- newHot ([] :: Array String)
   hideDone <- newHot true
@@ -116,7 +119,7 @@ page store = do
                 log.logDays
             )
             (CountsToward e)
-        _, _, _, _ -> store.say (Bad "Give both dates as YYYY-MM-DD and choose an entry.")
+        _, _, _, _ -> store.say (Bad "Choose both dates and an entry.")
 
     saveManual = do
       f <- manual.read
@@ -140,6 +143,7 @@ page store = do
                 , entryTitle: group.groupLabel
                 , entryOrganisation: Nothing
                 , entryLocation: Nothing
+                , entryPlace: Nothing
                 , entryUrl: Nothing
                 , entryDates: Dated (monthOf first.workDate) (Until (monthOf final.workDate))
                 , entryPriority: Nothing
@@ -283,8 +287,8 @@ page store = do
                 [ Shell.heading "Assign a date range"
                 , Shell.muted "For days whose log names no production: every unassigned day between the two dates counts toward the entry you choose."
                 , Shell.row
-                    [ textField "From (YYYY-MM-DD)" "" (\t -> range.read >>= \f -> range.poke f { from = t })
-                    , textField "To (YYYY-MM-DD)" "" (\t -> range.read >>= \f -> range.poke f { to = t })
+                    [ dayPicker "From" today "" (\t -> range.read >>= \f -> range.poke f { from = t })
+                    , dayPicker "To" today "" (\t -> range.read >>= \f -> range.poke f { to = t })
                     , selectField "Entry"
                         ([ { value: "", label: "choose an entry" } ] <> entryOptions library)
                         ""
@@ -296,7 +300,7 @@ page store = do
             , Shell.card
                 [ Shell.heading "Log a day by hand"
                 , Shell.row
-                    [ textField "Date (YYYY-MM-DD)" "" (\t -> manual.read >>= \f -> manual.poke f { date = t })
+                    [ dayPicker "Date" today "" (\t -> manual.read >>= \f -> manual.poke f { date = t })
                     , textField "Call (HH:MM)" "" (\t -> manual.read >>= \f -> manual.poke f { call = t })
                     , textField "Wrap (HH:MM)" "" (\t -> manual.read >>= \f -> manual.poke f { wrap = t })
                     , textField "Production" "" (\t -> manual.read >>= \f -> manual.poke f { production = t })

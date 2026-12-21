@@ -41,6 +41,15 @@ data Config = Config
   , configCalendarUrlFile :: Maybe FilePath
   -- ^ CV_WORK_CALENDAR_URL_FILE. Optional. A file holding the published
   -- link of the work calendar.
+  , configFontDir :: Maybe FilePath
+  -- ^ CV_FONT_DIR. Optional. A directory of font files for Typst, beside
+  -- the fonts built into it. Without it the templates fall back to
+  -- Libertinus Serif.
+  , configPandoc :: FilePath
+  -- ^ CV_PANDOC_BIN. Makes the docx, odt and rtf exports.
+  , configGeocoder :: Maybe Text
+  -- ^ CV_GEOCODER_URL. A Photon server for the place search, with no
+  -- trailing slash. The value "off" switches the search off.
   }
 
 loadConfig :: IO Config
@@ -61,3 +70,10 @@ loadConfig = do
     <*> lookupEnv "CV_GITHUB_TOKEN_FILE"
     <*> lookupEnv "CV_TMDB_KEY_FILE"
     <*> lookupEnv "CV_WORK_CALENDAR_URL_FILE"
+    <*> lookupEnv "CV_FONT_DIR"
+    <*> text "CV_PANDOC_BIN" "pandoc"
+    <*> (geocoder . T.pack <$> text "CV_GEOCODER_URL" "https://photon.komoot.io")
+  where
+    geocoder value
+      | T.toLower (T.strip value) `elem` ["off", "none", ""] = Nothing
+      | otherwise = Just (T.dropWhileEnd (== '/') (T.strip value))

@@ -12,15 +12,20 @@
 -- written from it and is described in @guidance lines. Where this file and
 -- the code disagree, the code is wrong.
 --
--- This file was written without access to the Allium checker. It follows
--- the syntax of cheeblr.allium, which passes `allium check` (allium-tools
--- 3.6.1), but it has not itself been checked. Run `allium check` on it
--- before relying on it.
+-- Version 2 (2026-12-21) added structured places and the place search,
+-- profile styles, five more templates, the export formats and the date
+-- pickers. Its decisions are D55 to D68.
+--
+-- Checker status, measured with allium 3.10.0 on 2026-12-21: the file as
+-- it stood before version 2 gives 87 errors under `allium check`, most of
+-- them requires clauses written as prose and bindings used inside where
+-- filters. The version 2 additions were written to add none, and the
+-- count after them is the same 87. The older errors are not yet fixed.
 --
 -- How to read this file
 --   Value types and enumerations come first, then entities, then the rules
 --   that change them, then resolution, then invariants, then the screens as
---   surfaces. The Decisions section at the end (D1 to D32) lists every
+--   surfaces. The Decisions section at the end (D1 to D68) lists every
 --   choice made where the brief was silent. Each took the more restrictive
 --   option unless it says otherwise.
 --
@@ -39,7 +44,9 @@
 --     ApplicationStatus, ApplicationCommand, SourceSpec, Candidate (the
 --     import candidate), FieldDiff, Decision, ImportRun, Roll, RollItem,
 --     WorkDay, Attribution, WorkGroup, Suggestion, WorkLogView,
---     CalendarResult, DayCount.
+--     CalendarResult, DayCount, and from version 2: Place, HomeDetail,
+--     Style with Paper, Density, Accent, FontChoice, PlaceDetail and
+--     DateStyle, StyleSheet, ExportFormat (as its file extension).
 
 ----------------------------------------------------------------------
 -- Value Types
@@ -113,6 +120,64 @@ value Recipient {
     role: String
     contact: String?
     date: Date
+    -- The recipient's postal address (D55). A cover letter prints it as
+    -- postal lines under the company.
+    address: Place?
+}
+
+-- A place as a structured address (D55). label is the one line the user
+-- picked or typed and is what the editor shows; it is never empty. Every
+-- other part is optional. street is the house number and street as one
+-- line. A place found through the place search also carries coordinates
+-- and source, the geocoder's own reference for it. A place typed by hand
+-- has no source.
+value Place {
+    label: String
+    name: String?
+    street: String?
+    city: String?
+    region: String?
+    postcode: String?
+    country: String?
+    -- Two capital letters.
+    country_code: String?
+    latitude: Decimal?
+    longitude: Decimal?
+    source: String?
+}
+
+-- How a Profile wants its documents to look, apart from the template
+-- (D57). Every field is a closed set, so a stored style cannot name a
+-- colour or a size that no template can draw.
+value Style {
+    paper: Paper
+    density: Density
+    accent: Accent
+    fonts: FontChoice
+    places: PlaceDetail
+    dates: DateStyle
+}
+
+-- One download of a snapshot (D59). name is the file name the browser
+-- saves it under.
+value Download {
+    snapshot: Snapshot
+    format: ExportFormat
+    name: String
+}
+
+-- A style worked out to the values a renderer needs (D58). page_width and
+-- page_height are millimetres. scale multiplies text sizes and gaps: 0.92
+-- compact, 1 regular, 1.08 airy. accent is a hex colour. A font that is
+-- absent leaves the template's own.
+value StyleSheet {
+    paper: String
+    page_width: Decimal
+    page_height: Decimal
+    scale: Decimal
+    accent: String
+    body_font: String?
+    head_font: String?
 }
 
 -- What the composer sends: which Profile, which Target, the override and
@@ -160,9 +225,14 @@ value ResolvedEntry {
     kind: EntryKind
     title: String
     organisation: String?
+    -- The entry's place written to the profile's place detail, or the
+    -- entry's free-text location when it has no place (step 6c).
     location: String?
     url: String?
     dates: DateRange
+    -- dates written in the profile's date style (step 6c). Absent only in
+    -- documents resolved before version 2.
+    date_text: String?
     description: ResolvedText?
     bullets: List<ResolvedBullet>
     -- The entries the Entry's Roll lists in this document (step 7b).
@@ -251,6 +321,12 @@ value ResolvedDocument {
     position: Integer
     identity: Identity
     recipient: Recipient?
+    -- The profile's style worked out to values (D58).
+    style: StyleSheet?
+    -- The user's own address as the lines to print. Empty when hidden.
+    address: List<String>?
+    -- The recipient's postal address as lines.
+    recipient_address: List<String>?
     sections: List<ResolvedSection>
     warnings: List<ResolveWarning>
     lint: List<LintWarning>
@@ -299,6 +375,25 @@ enum DiffState { unchanged | source_changed | user_edited | conflict }
 
 enum ApplicationCommand { mark_sent | start_interviewing | receive_offer | mark_rejected | withdraw }
 
+-- How much of the user's own address a document prints (D56).
+enum HomeDetail { hidden | city | full }
+
+-- The closed sets of a Style (D57). ink is black: no colour.
+-- template_fonts leaves the template's own fonts.
+enum Paper { letter | a4 }
+enum Density { compact | regular | airy }
+enum Accent { ink | navy | teal | forest | burgundy | plum | rust | slate }
+enum FontChoice { template_fonts | serif_fonts | sans_fonts | mixed_fonts }
+-- "Boston, MA" or "Boston, MA, United States".
+enum PlaceDetail { city_region | city_region_country }
+-- "Mar 2020", "March 2020", "03/2020", or the year alone.
+enum DateStyle { month_short | month_long | month_numeric | years_only }
+
+-- Every format a published document downloads in (D59). On the wire a
+-- format is its file extension: pdf, html, md, txt, tex, json, docx, odt,
+-- rtf.
+enum ExportFormat { pdf | html | markdown | plain_text | latex | json_resume | docx | odt | rtf }
+
 ----------------------------------------------------------------------
 -- Entities: the library
 ----------------------------------------------------------------------
@@ -308,6 +403,10 @@ enum ApplicationCommand { mark_sent | start_interviewing | receive_offer | mark_
 entity Identity {
     name: String
     contacts: List<ContactLine>
+    -- The user's own address, and how much of it documents print (D56).
+    -- With no home_detail nothing is printed.
+    place: Place?
+    home_detail: HomeDetail?
 }
 
 -- A tag is a first-class record. Items refer to Tag records, never to free
@@ -355,7 +454,10 @@ entity Entry {
     kind: EntryKind
     title: String
     organisation: String?
+    -- location is free text. place is a structured place; when it is
+    -- present it is what documents print and location is ignored (D55).
     location: String?
+    place: Place?
     url: String?
     dates: DateRange
     priority: Integer?
@@ -406,6 +508,9 @@ entity Profile {
     document: DocumentKind
     template: Template
     sections: List<Section>
+    -- Paper, density, accent colour, fonts, and how places and dates are
+    -- written (D57). A profile with none prints with default_style.
+    style: Style?
 }
 
 -- An audience: weighted tags, a preferred register and a fallback chain
@@ -432,6 +537,14 @@ entity LintConfig {
 -- Templates are data: a row of templates.json in the template directory
 -- and a directory holding main.typ. A template is added without changing
 -- any type. layout names the matching Deku HTML layout.
+--
+-- Version 2 ships seven: ats-plain and compact (both ATS-safe), classic,
+-- modern, sidebar, academic and credits. ats-plain, classic and modern
+-- also set cover letters. Every template imports lib.typ from the _shared
+-- directory, which holds what they have in common: reading the document
+-- and its style sheet, the font fallback, dates, rolls, the letter head,
+-- skills and references (D62). A template draws entries itself, because
+-- entries are where templates differ.
 external entity Template {
     name: String
     ats_safe: Boolean
@@ -657,6 +770,19 @@ config {
     -- is a secret: anyone who has it can read the calendar. Error text
     -- never repeats it.
     work_calendar_url_file: String?
+    -- A directory of font files given to Typst beside its built-in fonts
+    -- (D61). The flake supplies Inter and Source Serif 4.
+    font_directory: String?
+    -- Makes the docx, odt and rtf downloads (D59).
+    pandoc_binary: String = "pandoc"
+    -- The Photon server the place search asks, or absent when the search
+    -- is switched off (D60). Set from CV_GEOCODER_URL; the word off
+    -- switches it off.
+    geocoder_url: String? = "https://photon.komoot.io"
+    -- How long a place box waits after a keystroke before it asks.
+    place_search_debounce: Duration = 350.milliseconds
+    -- The shortest text a place search is made for.
+    place_search_min_length: Integer = 3
     -- How long the composer waits after a change before asking the backend.
     compose_debounce: Duration = 250.milliseconds
 }
@@ -706,7 +832,12 @@ rule SeedEmptyLog {
 rule SetIdentity {
     when: Applied(IdentitySet(identity))
     requires: identity.contacts.all(c => c.label != "" and c.value != "")
+    requires: place_problems(identity) = 0
     ensures: Identity = identity
+    @guidance
+        -- place_problems counts what is wrong with the identity's place by
+        -- the PlaceIsWellFormed invariant, and is 0 when it has no place.
+        -- Backend: Domain.Address.placeProblems.
 }
 
 -- Tags ---------------------------------------------------------------
@@ -1084,6 +1215,28 @@ rule ConfigureLint {
 --   in the document descending, then name, then id, the first max_entries
 --   kept. Email and phone only when share_contact.
 --
+-- Step 6c. Write places and dates (version 2, D58). With the Profile's
+--   style, or default_style when it has none:
+--   Each entry's location is place_line(style.places, entry.place) when
+--   the entry has a place, and the entry's free-text location otherwise.
+--   place_line is "City, Region" for city_region, with ", Country" added
+--   for city_region_country. A region of the United States or Canada is
+--   written as its two-letter postal abbreviation. Parts the place lacks
+--   are left out; a place with no city and no region is its country; a
+--   place with none of the three is its label. It is never empty.
+--   Each entry's date_text is its dates in style.dates: "Mar 2020 to
+--   Present", one point when the range starts and ends at the same
+--   written point, a year-only point as the year in every style, and
+--   empty when undated.
+--   The document's style is style_sheet(style). Its address is the
+--   Identity's place as lines: none when home_detail is absent or hidden,
+--   one place_line at city_region for city, the postal lines without the
+--   place's name for full. Its recipient_address is the postal lines of
+--   the recipient's address: name, street, "City, Region Postcode",
+--   country, each only when present.
+--   Backend: Domain.Address and Domain.Sheet. Renderers print these texts
+--   as given and compute none of them.
+--
 -- Step 8. Attach warnings. ineffective_pin for each pinned item that is
 --   not in the document. repeated_entry for each Entry that appears in
 --   more than one section (D17). The placeholder warnings of step 6b. Then
@@ -1148,6 +1301,89 @@ rule Publish {
         -- as "December 19, 2026", the contact when there is one, the
         -- company and "Re:" the role above its paragraphs. A resume never
         -- prints the recipient.
+        -- Version 2: the shared directory is copied in beside the
+        -- template, and config.font_directory is Typst's font path beside
+        -- its built-in fonts (D61). The recipient's address, when there is
+        -- one, prints as postal lines under the company.
+}
+
+----------------------------------------------------------------------
+-- Exports (version 2)
+----------------------------------------------------------------------
+--
+-- A snapshot downloads in every ExportFormat (D59). Every format is made
+-- from the snapshot's stored document and nothing else, so each download
+-- of a snapshot says what its PDF says, whatever the library holds now.
+--
+--   pdf          the PDF stored at publishing. It is never rendered again.
+--   html         one self-contained page: no script, no image, nothing
+--                loaded from anywhere, the accent colour and scale of the
+--                document's style sheet.
+--   markdown     CommonMark: headings, paragraphs and lists. Every
+--                character Markdown reads as markup is escaped.
+--   plain_text   for the paste boxes of applicant tracking systems: one
+--                column, headings in capitals, bullets as "- ", every
+--                text on one line, no tabs.
+--   latex        one .tex file for pdflatex, xelatex or lualatex. Every
+--                character LaTeX reads as markup is escaped.
+--   json_resume  the jsonresume.org schema, version 1.0.0 (D67).
+--   docx, odt, rtf   the html export converted by pandoc.
+--
+-- The text formats print one shared outline of the document: the name,
+-- the contact lines, the address, the letter head, and each section as
+-- blocks with every wording already decided. They differ in markup only.
+-- Backend: Render.Outline, then Render.Markdown, Render.PlainText,
+-- Render.Latex and Render.Html; Render.JsonResume reads the document
+-- itself, because it needs the dates as dates.
+
+rule ExportSnapshot {
+    when: UserDownloads(snapshot, format)
+    requires: exists snapshot
+    ensures: UserReceivesFile(export_name(snapshot, format), export_bytes(snapshot, format))
+    @guidance
+        -- Changes nothing. export_name is the user's name and the kind of
+        -- document as ASCII letters, digits and hyphens, then the format's
+        -- extension: "harry-pray-iv-resume.docx". The file is sent as an
+        -- attachment, so the browser saves it. An office format that
+        -- pandoc cannot make is answered with an error that says so; the
+        -- other formats are not affected. The same snapshot and format
+        -- give the same bytes every time: pandoc runs with a fixed
+        -- SOURCE_DATE_EPOCH and the JSON is written with sorted keys.
+        -- Backend: Service.Exporting, Effect.Office.
+}
+
+----------------------------------------------------------------------
+-- Place search (version 2)
+----------------------------------------------------------------------
+--
+-- A place box finds a Place from what the user types (D60). The editor
+-- sends the text to the backend, the backend asks the geocoder, and the
+-- answer comes back as Places to pick from. The geocoder is Photon
+-- (github.com/komoot/photon, Apache-2.0), which answers from
+-- OpenStreetMap data and is made for search as you type. Any server that
+-- serves Photon's /api route works, including one run at home.
+
+rule SearchPlaces {
+    when: UserTypesInPlaceBox(text)
+    requires: config.geocoder_url != null
+    requires: length(normalised(text)) >= config.place_search_min_length
+    ensures: UserSeesPlaces(geocoder_answer(normalised(text)))
+    @guidance
+        -- Changes nothing in the library. normalised is lower case with
+        -- single spaces. The place box waits config.place_search_debounce
+        -- after the last keystroke, so a word typed quickly is one
+        -- request, and drops an answer that arrives after a newer request
+        -- went out. The backend remembers each normalised text it has
+        -- asked, up to 512 of them, and asks the geocoder once per text.
+        -- A shorter text is answered with no places and no request. With
+        -- no geocoder configured, or when it cannot be reached, the box
+        -- says so and the place is entered by hand; nothing else in the
+        -- editor depends on the search.
+        -- Reading an answer: a feature that is a city, town or village is
+        -- its own city; the house number is written before the street;
+        -- the country code is written in capitals; a feature with nothing
+        -- to show is dropped. Backend: Adapter.Photon, Effect.Geocode.
+        -- Frontend: UI.PlaceField.
 }
 
 rule IssueToken {
@@ -1650,6 +1886,40 @@ invariant AtLeastOneAtsSafeTemplate {
 -- The same inputs at the same log position always give an identical
 -- ResolvedDocument. resolve reads nothing but its arguments: no clock, no
 -- randomness, no iteration order that is not fixed by a total order.
+invariant PlaceIsWellFormed {
+    -- Checked when an Entry or the Identity is saved. A part that is
+    -- present is not blank. The country code is two capital letters.
+    -- Latitude is within -90 to 90 and longitude within -180 to 180, and
+    -- the two come together or not at all.
+    for e in Entry where place != null:
+        e.place.label != "" and coordinates_valid(e.place)
+}
+
+invariant HomeAddressIsOptIn {
+    -- A document prints none of the user's own address unless the
+    -- Identity's home_detail says how much (D56).
+    for s in Snapshot where document.identity.home_detail = null:
+        s.document.address = null or s.document.address.count = 0
+}
+
+invariant ExportsComeFromTheSnapshot {
+    -- Every export is a function of the snapshot's stored document and
+    -- the format (D59). Two downloads of one snapshot in one format are
+    -- the same bytes.
+    for s in Snapshot:
+        export_bytes(s, html) = render_html(s.document)
+}
+
+invariant OldDataStillReads {
+    -- Every field version 2 added to a stored type is optional (D64): an
+    -- event or a snapshot written by version 1 reads unchanged, an entry
+    -- with no place prints its free-text location, a profile with no
+    -- style prints with default_style, and a document with no style sheet
+    -- prints with the default sheet and no address.
+    for s in Snapshot where document.style = null:
+        export_bytes(s, html) = render_html(s.document)
+}
+
 invariant ResolutionIsDeterministic {
     for a in Resolutions:
         for b in Resolutions:
@@ -1800,6 +2070,15 @@ surface Composer {
         -- date in the browser and is sent as entered. The frontend never
         -- fills placeholders: the preview shows what the backend filled.
         -- A date that is not a real day is not sent, and Publish says why.
+        -- Version 2: the letter date is a day picker and the recipient's
+        -- address is a place box. After a publish the page shows the
+        -- snapshot's share link and its download links. The preview takes
+        -- the template's layout as a CSS class and the document's style
+        -- sheet as custom properties, so it shows the accent colour, the
+        -- scale and the fonts the PDF will have; it is a likeness of the
+        -- PDF, not the PDF (D66). The pin and exclude buttons float over
+        -- the item they act on and take no room in the document. They
+        -- show on hover and on focus, and every item can take the focus.
 }
 
 surface PublishedScreens {
@@ -1813,6 +2092,7 @@ surface PublishedScreens {
         UserIssuesToken(snapshot)
         UserRevokesToken(token)
             when token.status = live
+        UserDownloads(snapshot, format)
         UserCreatesApplication(company, role, applied_on, notes)
         for application in Applications:
             UserAttachesSnapshots(application, resume, letter)
@@ -1873,19 +2153,56 @@ surface ShareRoute {
         -- HEAD only. The page has no script and no link to the editor.
         -- Its requests are logged without the path, because the path is
         -- the token.
+        -- Version 2 added nothing here. The export formats and the place
+        -- search are routes of the editor listener only (D59, D60).
+}
+
+-- The controls version 2 added to the editor screens.
+surface EditorControls {
+    facing user: User
+
+    provides:
+        UserTypesInPlaceBox(text)
+
+    @guarantee TypedDatesStillWork
+        -- A date control is a text box with a calendar beside it (D63).
+        -- The text is what it always was: YYYY-MM or YYYY for a month,
+        -- YYYY-MM-DD for a day. The calendar writes that text; typing it
+        -- still works; the backend reads it as before.
+
+    @guarantee PlacesCanAlwaysBeTyped
+        -- A place box searches when a geocoder is configured, and every
+        -- part of a place can be entered and corrected by hand whether it
+        -- is or not.
+
+    @guidance
+        -- UI.DatePick: monthPicker steps by one and by ten years, picks a
+        -- month, or picks the year alone; dayPicker steps by one and by
+        -- twelve months, starts weeks on Monday, and has a Today button.
+        -- Each holds three Polls, the text, what the calendar shows and
+        -- whether it is open, and draws everything from them. Used for
+        -- entry dates, the letter date, an application's date, the day a
+        -- reference agreed, and the work log's dates.
+        -- UI.PlaceField: used for an entry's place, the user's own
+        -- address and a recipient's address. The search state is made
+        -- where the form is opened, so it outlives the form's rebuilds.
+        -- UI.StyleEditor, on the profile editor: one choice per field of
+        -- Style, the accent as swatches.
+        -- UI.Downloads: one link per ExportFormat, on the snapshots page
+        -- and on the composer after a publish.
+        -- The frame is a navigation column beside the page, grouped as
+        -- Documents, Library, Shape and Tools, which becomes a bar across
+        -- the top on a narrow screen. The stylesheet follows the system's
+        -- light or dark setting. The preview stays a light sheet in both.
 }
 
 ----------------------------------------------------------------------
 -- Deferred
 ----------------------------------------------------------------------
 
--- Further renderers of ResolvedDocument. Each is a new function from
--- ResolvedDocument to bytes. Nothing in the entities or rules changes.
-deferred Render.plain_text   -- for ATS paste boxes
-deferred Render.markdown
-deferred Render.latex
-deferred Render.json_resume
-deferred Render.docx
+-- The renderers deferred in version 1 (plain text, Markdown, LaTeX, JSON
+-- Resume, docx) exist since version 2: see Exports. Each was a new
+-- function from ResolvedDocument to bytes and no entity or rule changed.
 
 deferred Templates.user_editable  -- templates are already data
 deferred Users.multiple           -- see D1 for where a user id attaches
@@ -1898,7 +2215,7 @@ open question "Should the default register be changeable? Options under discussi
 open question "Should re-import compare bullets? Options under discussion: no (now, D26), or keyed bullets where each adapter names its bullets (for example languages) and each keyed bullet is diffed like a field."
 
 ----------------------------------------------------------------------
--- Decisions (2026-12-18, amended 2026-12-19)
+-- Decisions (2026-12-18, amended 2026-12-19, version 2 on 2026-12-21)
 ----------------------------------------------------------------------
 --
 -- Every choice made where the brief was silent. The more restrictive
@@ -2109,3 +2426,80 @@ open question "Should re-import compare bullets? Options under discussion: no (n
 --     into a new database and swaps names in one transaction, keeping the
 --     database it replaced. Backups are operations, outside the domain
 --     model: no rule or surface in this spec changes.
+--
+-- Version 2 (2026-12-21)
+--
+-- D55 A place is structured, and an entry keeps its free-text location
+--     beside it. A structured place prints in place of the free text, so
+--     entries written before version 2 print as they did and each can be
+--     given a place when the user gets to it. Nothing converts free text
+--     into a place: a guess would put a wrong city on a document.
+-- D56 The user's own address is in the library and out of documents
+--     until the Identity says how much to print: nothing, city and
+--     region, or the full postal address. Nothing is the default, because
+--     a resume that is shared by link should not carry a home address by
+--     accident.
+-- D57 A style belongs to the Profile, not to the Target and not to the
+--     draft. The Profile is how a document is built and the Target is who
+--     it is for; a style on the Target would change the look whenever the
+--     audience changed. Every field of a style is a closed set. A free
+--     colour or a free font size was refused: a colour too pale to read
+--     and a size no template was drawn for are states that should not be
+--     storable. The accent colours all have a contrast of more than 7 to
+--     1 against white.
+-- D58 The resolver writes the place line, the date text and the style
+--     sheet into the ResolvedDocument. The Typst templates, the Deku
+--     preview and the text exports print what they are given, so there is
+--     one place where a date is formatted and one palette. The frontend's
+--     copy of the accent colours is for the swatches in the style editor
+--     only.
+-- D59 Exports are made from the snapshot, not from a draft, so a file
+--     that leaves the machine always matches a published, immutable
+--     document. The office formats are converted from the HTML export by
+--     pandoc. Writing docx by hand was refused: pandoc is free software,
+--     pinned by the flake, and its output opens in Word and LibreOffice.
+--     The share listener gained no route: a visitor still gets the page
+--     and the PDF and nothing else. Whether visitors should be offered
+--     other formats is left for the user to decide.
+-- D60 The place search goes through the backend. The browser never
+--     calls the geocoder, so the editor page still loads nothing from
+--     outside and the geocoder sees the server's address, not the
+--     browser. What the user types into a place box does leave the
+--     machine, to the configured Photon server; the dev command says so
+--     at start, and the search can be switched off or pointed at a Photon
+--     run at home. Photon was chosen over the public Nominatim server
+--     because Nominatim's usage policy forbids search as you type.
+-- D61 The fonts are part of the deployment. The flake copies Inter and
+--     Source Serif 4 from nixpkgs into one directory, Typst ignores
+--     system fonts and reads that directory, and so the same lock file
+--     gives the same PDF on every machine. A template names its font and
+--     then Libertinus Serif, which is built into Typst: with the font
+--     directory missing the PDF is still made, in the fallback font, and
+--     the backend says so in its log at start. A resume in the wrong font
+--     was judged better than no resume.
+-- D62 Templates share one helper file. `nix flake check` compiles every
+--     template against a sample document with the flags the backend
+--     uses, so a template that stops compiling fails the check and not a
+--     publish.
+-- D63 The date pickers are frontend controls over the text the editor
+--     always stored. No type, event or rule of the backend changed for
+--     them, and a date typed by hand is still accepted.
+-- D64 Every field version 2 added to a stored type is optional. The
+--     alternative, rewriting the log, was refused: the log is append
+--     only. The backend tests decode version 1 JSON of an identity, an
+--     entry, a profile, a recipient and a published document.
+-- D65 Re-import still compares and applies the free-text location. It
+--     does not touch a structured place, which is the user's own
+--     correction and wins when both are present.
+-- D66 The preview is drawn by the browser and the PDF by Typst. They
+--     share the document, the layout name and the style sheet, and they
+--     do not share a type setter, so line breaks and page breaks differ.
+--     The PDF is the document; the preview is for composing.
+-- D67 JSON Resume has no place for a cover letter's paragraphs or for the
+--     lists printed under an entry, so the export leaves them out. A
+--     credit becomes a project with the company as its entity. A contact
+--     line labelled email, phone or website fills the field of that name
+--     and any other becomes a profile.
+-- D68 The backend is compiled with -Werror=missing-fields. A record built
+--     without a field it now has is a compile error, so a field added to
+--     a stored type cannot be forgotten at a construction site.

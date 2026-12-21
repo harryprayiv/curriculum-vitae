@@ -2,6 +2,8 @@ module API.MediaTypes (
   PDF,
   PdfBytes (..),
   HTML,
+  File,
+  FileBytes (..),
 ) where
 
 import Data.ByteString (ByteString)
@@ -33,3 +35,18 @@ instance Accept HTML where
 
 instance MimeRender HTML LT.Text where
   mimeRender _ = LTE.encodeUtf8
+
+-- A file for the browser to save, whatever its format. The file name and
+-- the instruction to save it travel in the Content-Disposition header.
+data File
+
+instance Accept File where
+  contentType _ = "application" // "octet-stream"
+
+newtype FileBytes = FileBytes ByteString
+
+instance MimeRender File FileBytes where
+  mimeRender _ (FileBytes bytes) = LBS.fromStrict bytes
+
+instance ToSchema FileBytes where
+  declareNamedSchema _ = pure (NamedSchema (Just "FileBytes") (binarySchema & type_ ?~ OpenApiString))

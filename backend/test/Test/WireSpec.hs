@@ -61,8 +61,8 @@ spec = do
     SimilarEntry (uid 4) "Ted" Undated (Just "imdb")
       `is` "{\"similarEntry\":\"00000000-0000-0000-0000-000000000004\",\"similarTitle\":\"Ted\",\"similarDates\":{\"tag\":\"Undated\"},\"similarLinkedTo\":\"imdb\"}"
   it "drafts and recipients" $
-    Draft (uid 1) (uid 2) emptyOverride (Just (Recipient "Tweag" "Engineer" Nothing (fromGregorian 2026 12 19)))
-      `is` "{\"draftProfile\":\"00000000-0000-0000-0000-000000000001\",\"draftTarget\":\"00000000-0000-0000-0000-000000000002\",\"draftOverride\":{\"overrideOrder\":[],\"overrideDisabled\":[]},\"draftRecipient\":{\"recipientCompany\":\"Tweag\",\"recipientRole\":\"Engineer\",\"recipientContact\":null,\"recipientDate\":\"2026-12-19\"}}"
+    Draft (uid 1) (uid 2) emptyOverride (Just (Recipient "Tweag" "Engineer" Nothing (fromGregorian 2026 12 19) Nothing))
+      `is` "{\"draftProfile\":\"00000000-0000-0000-0000-000000000001\",\"draftTarget\":\"00000000-0000-0000-0000-000000000002\",\"draftOverride\":{\"overrideOrder\":[],\"overrideDisabled\":[]},\"draftRecipient\":{\"recipientCompany\":\"Tweag\",\"recipientRole\":\"Engineer\",\"recipientContact\":null,\"recipientDate\":\"2026-12-19\",\"recipientAddress\":null}}"
   it "placeholder warnings" $
     UnfilledPlaceholder (BulletRef (uid 3)) "company"
       `is` "{\"tag\":\"UnfilledPlaceholder\",\"warnItem\":{\"tag\":\"BulletRef\",\"contents\":\"00000000-0000-0000-0000-000000000003\"},\"warnPlaceholder\":\"company\"}"

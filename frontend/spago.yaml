@@ -21,6 +21,7 @@ package:
     - foreign-object
     - hyrule
     - integers
+    - js-uri
     - js-timers
     - maybe
     - newtype

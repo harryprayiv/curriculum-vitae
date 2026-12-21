@@ -7,6 +7,7 @@ module API.EditorRoutes (
 
 import Data.OpenApi (OpenApi)
 import Data.Proxy (Proxy (..))
+import Data.Text (Text)
 import Data.UUID (UUID)
 import Servant.API
 
@@ -14,8 +15,10 @@ import API.MediaTypes
 import Types.Api
 import Types.Compose
 import Types.Events
+import Types.Export (ExportFormat)
 import Types.Id (Id)
 import Types.Import
+import Types.Place (Place)
 import Types.Publish
 import Types.Work
 
@@ -32,6 +35,7 @@ type EditorJson =
     :<|> "snapshots" :> Get '[JSON] [SnapshotSummary]
     :<|> "snapshots" :> Capture "snapshot" (Id Snapshot) :> Get '[JSON] Snapshot
     :<|> "snapshots" :> Capture "snapshot" (Id Snapshot) :> "pdf" :> Get '[PDF] PdfBytes
+    :<|> "snapshots" :> Capture "snapshot" (Id Snapshot) :> "export" :> Capture "format" ExportFormat :> Get '[File] (Headers '[Header "Content-Disposition" Text] FileBytes)
     :<|> "snapshots" :> Capture "snapshot" (Id Snapshot) :> "tokens" :> Post '[JSON] ShareToken
     :<|> "tokens" :> Capture "token" (Id ShareToken) :> "revoke" :> Post '[JSON] ShareToken
     :<|> "applications" :> Get '[JSON] [Application]
@@ -45,6 +49,7 @@ type EditorJson =
     :<|> "workdays" :> Get '[JSON] WorkLogView
     :<|> "workdays" :> "calendar" :> ReqBody '[JSON] CalendarUpload :> Post '[JSON] CalendarResult
     :<|> "workdays" :> "calendar" :> "sync" :> Post '[JSON] CalendarResult
+    :<|> "places" :> QueryParam' '[Required, Strict] "q" Text :> Get '[JSON] [Place]
 
 -- The editor listener: the JSON routes, the live event stream, the OpenAPI
 -- document, and the frontend's static files for everything else.

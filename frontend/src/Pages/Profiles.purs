@@ -20,6 +20,8 @@ import Types.Events (Command(..))
 import UI.Field (button, checkField, dangerButton, intField, selectField, smallButton, textField)
 import UI.QueryEditor (describeQuery, queryEditor)
 import UI.Shell as Shell
+import UI.StyleEditor (styleEditor)
+import Types.Style (defaultStyle)
 import Utils.Hot (Slot, newHot, part, whole)
 import Utils.UUID (newId)
 
@@ -46,6 +48,7 @@ page store = do
           , profileDocument: kind
           , profileTemplate: template.value
           , profileSections: []
+          , profileStyle: Nothing
           }
           true
 
@@ -83,6 +86,8 @@ page store = do
                 , selectField "Template" (templatesFor library current.profileDocument) current.profileTemplate
                     (\t -> all.quiet (_ { profileTemplate = t }))
                 ]
+            , D.h3_ [ text_ "Style" ]
+            , styleEditor (part all (\p -> fromMaybe defaultStyle p.profileStyle) (\s p -> p { profileStyle = Just s }))
             , D.h3_ [ text_ "Sections" ]
             , D.div_ (mapWithIndex (sectionEditor library sections (length current.profileSections)) current.profileSections)
             , button "Add section" addSection

@@ -5,6 +5,7 @@ module Server.EditorServer (
 import Control.Monad.IO.Class (liftIO)
 import qualified Data.ByteString.Lazy as LBS
 import qualified Data.Map.Strict as Map
+import Data.Maybe (isJust)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import Effectful (Eff)
@@ -14,7 +15,7 @@ import WaiAppStatic.Types (StaticSettings (..))
 
 import API.EditorRoutes
 import API.OpenApi (editorOpenApi)
-import API.MediaTypes (PdfBytes (..))
+import API.MediaTypes (FileBytes (..), PdfBytes (..))
 import Config (Config (..))
 import Domain.Coverage (coverage)
 import Domain.Decide (refusalText)
@@ -22,11 +23,13 @@ import Domain.Library
 import Domain.Lint (lintLibrary)
 import Domain.Resolve (resolve)
 import Effect.ApplicationStore (listApplications)
+import Effect.Geocode (searchPlaces)
 import Effect.LibraryStore
 import Effect.Pdf (TypstConfig (..))
 import Effect.SnapshotStore (getSnapshotPdf)
 import Infrastructure.SSE (sseStream)
 import Server.Env
+import qualified Service.Exporting as Export
 import qualified Service.TrackApplications as Applications
 import Service.Error
 import qualified Service.RunImports as Imports
@@ -35,6 +38,7 @@ import qualified Service.RecordWorkDays as WorkLog
 import Types.Work (CalendarUpload (..))
 import Types.Api
 import Types.Compose
+import Types.Export (Download (..))
 import Types.Import (SourceLink (..))
 
 editorApplication :: AppEnv -> Application
@@ -76,6 +80,7 @@ jsonServer env =
     :<|> ok (Publish.listSnapshots secret)
     :<|> (\snapshot -> run env (Publish.getSnapshot secret snapshot))
     :<|> pdf
+    :<|> download
     :<|> (\snapshot -> run env (Publish.issueToken secret snapshot))
     :<|> (\token -> run env (Publish.revokeToken secret token))
     :<|> ok listApplications
@@ -89,6 +94,7 @@ jsonServer env =
     :<|> ok WorkLog.workLog
     :<|> (\upload -> run env (WorkLog.importCalendar (calendarText upload)))
     :<|> run env WorkLog.syncCalendar
+    :<|> (\query -> run env (either (Left . Upstream) Right <$> searchPlaces query))
   where
     secret = envSecret env
 
@@ -122,6 +128,7 @@ jsonServer env =
           , viewRolls = Map.elems (libRolls lib)
           , viewPeople = Map.elems (libPeople lib)
           , viewDayCounts = dayCounts lib
+          , viewPlaceSearch = isJust (configGeocoder (envConfig env))
           }
 
     commands events = run env $ do
@@ -133,6 +140,17 @@ jsonServer env =
     resolveDraft draft = run env $ do
       (position, lib) <- readLibrary
       pure (either (Left . NotFound) Right (resolve position lib draft))
+
+    -- attachment makes the browser save the file under the given name.
+    -- The name is ASCII letters, digits, hyphens and one dot, so it needs
+    -- no quoting rules beyond the quotes themselves.
+    download snapshot format = do
+      file <- run env (Export.export snapshot format)
+      pure
+        ( addHeader
+            ("attachment; filename=\"" <> downloadName file <> "\"")
+            (FileBytes (downloadBytes file))
+        )
 
     pdf snapshot = run env $ do
       bytes <- getSnapshotPdf snapshot

@@ -6,6 +6,9 @@ import API.Editor as Api
 import Data.Array (deleteAt, elem, filter, find, index, insertAt, length, mapMaybe, mapWithIndex, null, snoc, sortWith, updateAt)
 import Data.Foldable (for_)
 import Data.Array as Array
+import Data.Date as Date
+import Data.Enum (fromEnum)
+import Effect.Now (nowDate)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.String (Pattern(..), contains, joinWith, toLower)
 import Data.Tuple.Nested ((/\))
@@ -23,7 +26,9 @@ import Types.Compose (LintWarning, Query(..), Roll, RollOrder(..))
 import Types.Core (Bullet, BulletT, DateRange(..), Entry, EntryKind(..), EntryT, Id(..), ItemRef(..), RangeEnd(..), TagT, entryKindName, entryKinds, tagLabel, unId)
 import Types.Events (Command(..))
 import Types.RemoteData (RemoteData(..))
+import UI.DatePick (monthPicker)
 import UI.Field (button, checkField, dangerButton, intField, selectField, smallButton, textField)
+import UI.PlaceField (newPlaceSearch, placeField, tidyPlace)
 import UI.Shell as Shell
 import UI.QueryEditor (queryEditor)
 import UI.Tags (tagName, tagPicker)
@@ -110,6 +115,7 @@ commandsFor draft dates =
 
 page :: Store -> Effect Nut
 page store = do
+  thisYear <- fromEnum <<< Date.year <$> nowDate
   panel <- newHot (mempty :: Nut)
   lint <- newHot ([] :: Array LintWarning)
   let
@@ -120,7 +126,8 @@ page store = do
     open :: LibraryView -> Entry -> Boolean -> Effect Unit
     open library entry isNew = do
       draft <- newHot (draftOf library entry isNew)
-      panel.push (editor library draft)
+      places <- newPlaceSearch
+      panel.push (editor library places draft)
 
     create library kind = do
       entryId <- newId
@@ -131,6 +138,7 @@ page store = do
           , entryTitle: ""
           , entryOrganisation: Nothing
           , entryLocation: Nothing
+          , entryPlace: Nothing
           , entryUrl: Nothing
           , entryDates: Undated
           , entryPriority: Nothing
@@ -143,13 +151,16 @@ page store = do
     save draft = do
       current <- draft.read
       case datesOf current of
-        Nothing -> store.say (Bad "Dates need a start as YYYY-MM or YYYY, and an end the same way unless the entry is ongoing.")
-        Just dates -> store.send (commandsFor current dates) (close *> refreshLint)
+        Nothing -> store.say (Bad "Dates need a start, as a month (2020-03) or a year alone (2020), and an end the same way unless the entry is ongoing.")
+        Just dates ->
+          store.send
+            (commandsFor current { entry = current.entry { entryPlace = tidyPlace current.entry.entryPlace } } dates)
+            (close *> refreshLint)
 
     -- The editor shows the registers as they were when it was opened. It is
     -- not rebuilt when the library is read again, because a rebuild would
     -- show the form as it was before the text typed since.
-    editor library draft = draft.poll <#~> \current ->
+    editor library places draft = draft.poll <#~> \current ->
       let
         all = whole draft current
         entry = part all _.entry (\e d -> d { entry = e })
@@ -170,7 +181,9 @@ page store = do
                   (\t -> entry.quiet (_ { entryOrganisation = Shell.optional t }))
               ]
           , Shell.row
-              [ textField "Location" (Shell.present current.entry.entryLocation)
+              [ placeField library.viewPlaceSearch "Place" places (field _.entryPlace (\p e -> e { entryPlace = p })) ]
+          , Shell.row
+              [ textField "Location as free text (printed only when no place is set)" (Shell.present current.entry.entryLocation)
                   (\t -> entry.quiet (_ { entryLocation = Shell.optional t }))
               , textField "URL" (Shell.present current.entry.entryUrl)
                   (\t -> entry.quiet (_ { entryUrl = Shell.optional t }))
@@ -181,12 +194,12 @@ page store = do
                   <>
                     if not current.dated then []
                     else
-                      [ textField "Start (YYYY-MM or YYYY)" current.start (\t -> all.quiet (_ { start = t }))
+                      [ monthPicker "Start (month, or year alone)" current.start thisYear (\t -> all.quiet (_ { start = t }))
                       , checkField "Ongoing" current.ongoing (\b -> all.loud (_ { ongoing = b }))
                       ]
                         <>
                           if current.ongoing then []
-                          else [ textField "End (YYYY-MM or YYYY)" current.finish (\t -> all.quiet (_ { finish = t })) ]
+                          else [ monthPicker "End (month, or year alone)" current.finish thisYear (\t -> all.quiet (_ { finish = t })) ]
               )
           , D.h3_ [ text_ "Tags" ]
           , tagPicker store (field _.entryTags (\t e -> e { entryTags = t }))

@@ -19,7 +19,9 @@ import Types.Events (Command(..))
 import UI.Field (areaField, button, checkField, dangerButton, selectField, smallButton, textField)
 import UI.Shell as Shell
 import UI.Tags (tagName, tagPicker)
-import Utils.Format (parseDay)
+import Effect.Now (nowDate)
+import UI.DatePick (dayPicker)
+import Utils.Format (dayText, parseDay)
 import Utils.Hot (newHot, part, whole)
 import Utils.UUID (newId)
 
@@ -29,6 +31,7 @@ import Utils.UUID (newId)
 -- share links only when "Contact details may be published" is ticked.
 page :: Store -> Effect Nut
 page store = do
+  today <- dayText <$> nowDate
   panel <- newHot (mempty :: Nut)
   let
     close = panel.push mempty
@@ -46,7 +49,7 @@ page store = do
           day <- agreedOn.read
           case p.personReference of
             Agreed _ -> case parseDay day of
-              Nothing -> store.say (Bad "The day they agreed needs to be YYYY-MM-DD.")
+              Nothing -> store.say (Bad "Choose the day they agreed.")
               Just _ -> store.send [ PersonSaved p { personReference = Agreed (trim day) } ] close
             _ -> store.send [ PersonSaved p ] close
       panel.push $ draft.poll <#~> \current ->
@@ -86,7 +89,7 @@ page store = do
                         }
                     )
                 , case current.personReference of
-                    Agreed _ -> agreedOn.poll <#~> \day -> textField "Agreed on (YYYY-MM-DD)" day agreedOn.poke
+                    Agreed _ -> agreedOn.poll <#~> \day -> dayPicker "Agreed on" today day agreedOn.poke
                     _ -> D.span_ []
                 , checkField "Contact details may be published" current.personShareContact
                     (\b -> all.quiet (_ { personShareContact = b }))

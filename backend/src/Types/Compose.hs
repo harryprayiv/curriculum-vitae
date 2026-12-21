@@ -42,6 +42,8 @@ import GHC.Generics (Generic)
 
 import Types.Core
 import Types.Id (Id)
+import Types.Place (Place)
+import Types.Style (Style, StyleSheet)
 
 -- A boolean expression over the tags of one item. Domain.Query gives its
 -- meaning. The frontend edits the same tree.
@@ -104,12 +106,15 @@ data Roll = Roll
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
+-- profileStyle is paper, density, accent colour, fonts and how places and
+-- dates are written (D57). A profile with none prints with defaultStyle.
 data Profile = Profile
   { profileId :: Id Profile
   , profileName :: Text
   , profileDocument :: DocumentKind
   , profileTemplate :: Text
   , profileSections :: [Section]
+  , profileStyle :: Maybe Style
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
@@ -176,6 +181,7 @@ data Recipient = Recipient
   , recipientRole :: Text
   , recipientContact :: Maybe Text
   , recipientDate :: Day
+  , recipientAddress :: Maybe Place
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
@@ -265,6 +271,11 @@ data RollItem = RollItem
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
+-- reDateText is reDates written in the profile's date style, and
+-- reLocation is the entry's place written to the profile's place detail.
+-- Renderers print both as given. reDateText is absent in documents
+-- resolved before date styles existed; a renderer then writes reDates
+-- itself, as "Mar 2020 to Present".
 data ResolvedEntry = ResolvedEntry
   { reId :: Id Entry
   , reKind :: EntryKind
@@ -273,6 +284,7 @@ data ResolvedEntry = ResolvedEntry
   , reLocation :: Maybe Text
   , reUrl :: Maybe Text
   , reDates :: DateRange
+  , reDateText :: Maybe Text
   , reDescription :: Maybe ResolvedText
   , reBullets :: [ResolvedBullet]
   , reRoll :: [RollItem]
@@ -360,6 +372,12 @@ data ResolveWarning
 -- Deku preview and the Typst renderer. The specification calls the resume
 -- case ResolvedResume; a cover letter is the same type with
 -- rdKind = CoverLetter.
+--
+-- rdStyle is the profile's style worked out to values (D58). rdAddress is
+-- the user's own address as the lines to print, empty when it is hidden.
+-- rdRecipientAddress is the recipient's postal address as lines. All
+-- three are absent in documents resolved before they existed, and a
+-- renderer then uses defaultSheet and prints no address.
 data ResolvedDocument = ResolvedDocument
   { rdKind :: DocumentKind
   , rdProfile :: Id Profile
@@ -368,6 +386,9 @@ data ResolvedDocument = ResolvedDocument
   , rdPosition :: Int64
   , rdIdentity :: Identity
   , rdRecipient :: Maybe Recipient
+  , rdStyle :: Maybe StyleSheet
+  , rdAddress :: Maybe [Text]
+  , rdRecipientAddress :: Maybe [Text]
   , rdSections :: [ResolvedSection]
   , rdWarnings :: [ResolveWarning]
   , rdLint :: [LintWarning]

@@ -51,33 +51,60 @@ route = root $ G.sum
   , "Settings": "settings" / G.noArgs
   }
 
-links :: Array { to :: Route, href :: String, label :: String }
-links =
-  [ { to: Compose, href: "#/", label: "Compose" }
-  , { to: Entries, href: "#/entries", label: "Entries" }
-  , { to: Paragraphs, href: "#/paragraphs", label: "Paragraphs" }
-  , { to: Vocabulary, href: "#/tags", label: "Tags and audiences" }
-  , { to: People, href: "#/people", label: "People" }
-  , { to: Profiles, href: "#/profiles", label: "Profiles" }
-  , { to: Targets, href: "#/targets", label: "Targets" }
-  , { to: Snapshots, href: "#/snapshots", label: "Snapshots" }
-  , { to: Applications, href: "#/applications", label: "Applications" }
-  , { to: Import, href: "#/import", label: "Import" }
-  , { to: WorkLog, href: "#/worklog", label: "Work log" }
-  , { to: Coverage, href: "#/coverage", label: "Coverage" }
-  , { to: Settings, href: "#/settings", label: "Settings" }
+-- The pages in the order the work goes: compose, the library the
+-- documents are made from, how documents are shaped, what was published,
+-- and the tools around them.
+type Link = { to :: Route, href :: String, label :: String }
+
+groups :: Array { title :: String, links :: Array Link }
+groups =
+  [ { title: "Documents"
+    , links:
+        [ { to: Compose, href: "#/", label: "Compose" }
+        , { to: Snapshots, href: "#/snapshots", label: "Snapshots" }
+        , { to: Applications, href: "#/applications", label: "Applications" }
+        ]
+    }
+  , { title: "Library"
+    , links:
+        [ { to: Entries, href: "#/entries", label: "Entries" }
+        , { to: Paragraphs, href: "#/paragraphs", label: "Paragraphs" }
+        , { to: People, href: "#/people", label: "People" }
+        , { to: Vocabulary, href: "#/tags", label: "Tags and audiences" }
+        , { to: WorkLog, href: "#/worklog", label: "Work log" }
+        ]
+    }
+  , { title: "Shape"
+    , links:
+        [ { to: Profiles, href: "#/profiles", label: "Profiles and styles" }
+        , { to: Targets, href: "#/targets", label: "Targets" }
+        ]
+    }
+  , { title: "Tools"
+    , links:
+        [ { to: Import, href: "#/import", label: "Import" }
+        , { to: Coverage, href: "#/coverage", label: "Coverage" }
+        , { to: Settings, href: "#/settings", label: "Settings" }
+        ]
+    }
   ]
 
 nav :: Poll Route -> Nut
 nav current =
   D.nav [ DA.klass_ "nav" ]
-    ( [ D.span [ DA.klass_ "brand" ] [ text_ "curriculum-vitae" ] ]
+    ( [ D.span [ DA.klass_ "brand" ] [ text_ "curriculum-vitae", D.small_ [ text_ "version 2" ] ] ]
         <>
-          ( links <#> \link ->
-              D.a
-                [ DA.href_ link.href
-                , DA.klass (current <#> \r -> if r == link.to then "nav-link active" else "nav-link")
-                ]
-                [ text_ link.label ]
+          ( groups <#> \group ->
+              D.div [ DA.klass_ "nav-group" ]
+                ( [ D.div [ DA.klass_ "nav-group-title" ] [ text_ group.title ] ]
+                    <>
+                      ( group.links <#> \link ->
+                          D.a
+                            [ DA.href_ link.href
+                            , DA.klass (current <#> \r -> if r == link.to then "nav-link active" else "nav-link")
+                            ]
+                            [ text_ link.label ]
+                      )
+                )
           )
     )

@@ -31,6 +31,7 @@ type LibraryView =
   , viewRolls :: Array Roll
   , viewPeople :: Array Person
   , viewDayCounts :: Array DayCount
+  , viewPlaceSearch :: Boolean
   }
 
 type CommandResult = { resultPosition :: Int }

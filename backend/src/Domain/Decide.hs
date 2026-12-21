@@ -13,6 +13,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 
 import Domain.Library
+import Domain.Address (placeProblems)
 import Domain.Query (queryTags)
 import Types.Compose
 import Types.Core
@@ -72,6 +73,7 @@ decide templates lib = \case
     concat
       [ check (all (filled . contactLabel) (identityContacts i)) "Every contact line needs a label."
       , check (all (filled . contactValue) (identityContacts i)) "Every contact line needs a value."
+      , maybe [] (map Refusal . placeProblems "Your own") (identityPlace i)
       ]
   TagCreated t ->
     concat
@@ -129,6 +131,7 @@ decide templates lib = \case
           [ check (filled (entryTitle e)) "An entry needs a title."
           , optionalText "organisation" (entryOrganisation e)
           , optionalText "location" (entryLocation e)
+          , maybe [] (map Refusal . placeProblems "The entry's") (entryPlace e)
           , optionalText "URL" (entryUrl e)
           , dateChecks (entryDates e)
           , tagChecks (entryTags e)

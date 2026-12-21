@@ -3,10 +3,13 @@ module Main (main) where
 import Test.Hspec
 
 import qualified Test.DecideSpec
+import qualified Test.ExportSpec
 import qualified Test.ICalSpec
 import qualified Test.ImdbPasteSpec
 import qualified Test.ImportSpec
 import qualified Test.MachineSpec
+import qualified Test.PhotonSpec
+import qualified Test.PlaceStyleSpec
 import qualified Test.QuerySpec
 import qualified Test.ResolveSpec
 import qualified Test.RollSpec
@@ -29,3 +32,6 @@ main = hspec $ do
   describe "Adapter.ICal" Test.ICalSpec.spec
   describe "Work log" Test.WorkLogSpec.spec
   describe "Wire format" Test.WireSpec.spec
+  describe "Places and styles" Test.PlaceStyleSpec.spec
+  describe "Adapter.Photon" Test.PhotonSpec.spec
+  describe "Exports" Test.ExportSpec.spec

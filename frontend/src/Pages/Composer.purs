@@ -27,9 +27,13 @@ import Types.Api (LibraryView)
 import Types.Compose (Draft, LintWarning, Mark(..), Profile, Recipient, RenderOverride, ResolveWarning(..), ResolvedDocument, Section, emptyOverride)
 import Types.Core (Id, ItemRef(..), ProfileT, SectionT, TargetT, unId)
 import Types.Events (Command(..))
-import Types.Publish (Application, ApplicationStatus(..))
+import Types.Place (Place)
+import Types.Publish (Application, ApplicationStatus(..), Snapshot)
 import Types.RemoteData (RemoteData(..))
+import UI.DatePick (dayPicker)
+import UI.Downloads (downloads)
 import UI.Field (button, checkField, selectField, smallButton, textField)
+import UI.PlaceField (newPlaceSearch, placeField, tidyPlace)
 import UI.Preview (preview)
 import UI.Shell as Shell
 import Utils.Format (dayText, parseDay)
@@ -50,6 +54,7 @@ type RecipientForm =
   , role :: String
   , contact :: String
   , date :: String
+  , address :: Maybe Place
   }
 
 -- No recipient when company, role and contact are all blank. A recipient
@@ -58,7 +63,7 @@ toRecipient :: RecipientForm -> Either String (Maybe Recipient)
 toRecipient form
   | trim form.company == "" && trim form.role == "" && trim form.contact == "" = Right Nothing
   | otherwise = case parseDay form.date of
-      Nothing -> Left "The letter date must be a real day written YYYY-MM-DD."
+      Nothing -> Left "Choose the letter date."
       Just date ->
         Right
           ( Just
@@ -66,6 +71,7 @@ toRecipient form
               , recipientRole: trim form.role
               , recipientContact: Shell.optional form.contact
               , recipientDate: dayText date
+              , recipientAddress: tidyPlace form.address
               }
           )
 
@@ -87,7 +93,10 @@ page store = do
   -- when something other than typing changes them (filling from an
   -- application, clearing), so typing never rebuilds the box being typed
   -- in. live is pushed on every change and drives the composer.
-  let blank = { company: "", role: "", contact: "", date: today }
+  let blank = { company: "", role: "", contact: "", date: today, address: Nothing }
+  places <- newPlaceSearch
+  -- The snapshot published last from this page, for its links.
+  published <- newHot (Nothing :: Maybe Snapshot)
   shown <- newHot blank
   live <- newHot blank
   applications <- newHot ([] :: Array Application)
@@ -162,14 +171,8 @@ page store = do
         Left reason, _ -> store.say (Bad reason)
         _, Nothing -> store.say (Bad "Choose a profile and a target first.")
         Right _, Just draft -> ask store (Api.publish draft) \snapshot -> do
-          library <- store.now
-          let base = maybe "" _.viewShareBase (Shell.libraryOf library)
-          store.say
-            ( Good
-                ( "Published. Share link: "
-                    <> maybe "" (\t -> base <> "/s/" <> t.tokenValue) (head snapshot.snapshotTokens)
-                )
-            )
+          published.push (Just snapshot)
+          store.say (Good "Published. The links are above the preview.")
 
     -- The Profile's sections in the order the override gives them.
     ordered :: Profile -> RenderOverride -> Array Section
@@ -240,8 +243,8 @@ page store = do
         ]
 
     -- The recipient boxes. Built again only when shown is pushed.
-    recipientControls :: Array Application -> RecipientForm -> Nut
-    recipientControls drafted form =
+    recipientControls :: Boolean -> Array Application -> RecipientForm -> Nut
+    recipientControls searchable drafted form =
       D.div_
         [ D.h3_ [ text_ "Addressed to" ]
         , Shell.muted "Item texts can use {company}, {role} and {contact}. A cover letter also prints the date and the recipient."
@@ -256,7 +259,12 @@ page store = do
         , textField "Company" form.company (\t -> typed (_ { company = t }))
         , textField "Role" form.role (\t -> typed (_ { role = t }))
         , textField "Contact (optional)" form.contact (\t -> typed (_ { contact = t }))
-        , textField "Letter date (YYYY-MM-DD)" form.date (\t -> typed (_ { date = t }))
+        , dayPicker "Letter date" today form.date (\t -> typed (_ { date = t }))
+        , placeField searchable "Recipient's address (a cover letter prints it)" places
+            { value: form.address
+            , quiet: \f -> typed (\x -> x { address = f x.address })
+            , loud: \f -> shown.read >>= \x -> replaced x { address = f x.address }
+            }
         , smallButton "Clear recipient" (replaced blank)
         ]
 
@@ -329,8 +337,8 @@ page store = do
     , D.div [ DA.klass_ "composer" ]
         [ D.div [ DA.klass_ "composer-controls" ]
             [ (Tuple <$> loaded store <*> choice.poll) <#~> \(Tuple library c) -> controls library c
-            , (Tuple <$> applications.poll <*> shown.poll) <#~> \(Tuple all form) ->
-                recipientControls (filter (\a -> a.applicationStatus == Drafted) all) form
+            , (Tuple <$> (Tuple <$> applications.poll <*> shown.poll) <*> loaded store) <#~> \(Tuple (Tuple all form) library) ->
+                recipientControls library.viewPlaceSearch (filter (\a -> a.applicationStatus == Drafted) all) form
             , live.poll <#~> recipientStatus
             ]
         , D.div [ DA.klass_ "composer-preview" ]
@@ -344,6 +352,21 @@ page store = do
                         [ button "Publish snapshot" publish
                         , Shell.muted ("Resolved at log position " <> show document.rdPosition)
                         ]
+                    , published.poll <#~> case _ of
+                        Nothing -> mempty
+                        Just snapshot ->
+                          Shell.card
+                            [ D.h3_ [ text_ "Published" ]
+                            , case head snapshot.snapshotTokens of
+                                Nothing -> mempty
+                                Just token ->
+                                  let
+                                    link = library.viewShareBase <> "/s/" <> token.tokenValue
+                                  in
+                                    Shell.row [ Shell.muted "Share link:", D.a [ DA.href_ link, DA.target_ "_blank" ] [ text_ link ] ]
+                            , downloads snapshot.snapshotId
+                            , Shell.muted "This is the snapshot as published. Later changes to the library do not change it."
+                            ]
                     , if null document.rdWarnings then D.div_ []
                       else D.ul [ DA.klass_ "warnings" ] (document.rdWarnings <#> \w -> D.li_ [ text_ (warningText library w) ])
                     , if null document.rdLint then D.div_ []

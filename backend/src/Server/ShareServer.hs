@@ -12,6 +12,7 @@ import API.ShareRoutes
 import API.MediaTypes (PdfBytes (..))
 import DB.SnapshotRows (SnapshotRow (..))
 import Render.Html (notFoundPage, sharePage)
+import Render.Outline (outline)
 import Server.Env
 import qualified Service.Publishing as Publish
 
@@ -33,7 +34,7 @@ shareServer env = page :<|> pdf
       row <- liftIO (runApp env (Publish.sharedSnapshot secret token))
       case row of
         Nothing -> throwError missing
-        Just found -> pure (sharePage (token <> "/pdf") (snapshotRowDocument found))
+        Just found -> pure (sharePage (token <> "/pdf") (outline (snapshotRowDocument found)))
 
     pdf token = do
       bytes <- liftIO (runApp env (Publish.sharedPdf secret token))

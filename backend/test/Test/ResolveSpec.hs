@@ -38,7 +38,7 @@ run :: Library -> [Section] -> Target -> [(ItemRef, Mark)] -> RenderOverride -> 
 run l sections t marks override = resolveWith 7 l (resumeProfile sections) t (Map.fromList marks) override Nothing
 
 recipient :: Recipient
-recipient = Recipient "Tweag" "Haskell Engineer" Nothing (fromGregorian 2026 12 19)
+recipient = Recipient "Tweag" "Haskell Engineer" Nothing (fromGregorian 2026 12 19) Nothing
 
 entryIds :: ResolvedDocument -> [[Id Entry]]
 entryIds doc = [map reId es | s <- rdSections doc, EntriesBody es <- [rsBody s]]

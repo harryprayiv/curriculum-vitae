@@ -10,10 +10,13 @@ import Deku.Core (Nut)
 import Deku.DOM as D
 import Deku.Hooks ((<#~>))
 import Effect (Effect)
+import Effect.Now (nowDate)
 import Store (Store, ask)
 import Types.Core (DocumentKind(..), unId)
 import Types.Publish (Application, ApplicationStatus(..), SnapshotSummary, commandLabel, legalCommands, statusName)
+import UI.DatePick (dayPicker)
 import UI.Field (button, commitField, selectField, smallButton, textField)
+import Utils.Format (dayText)
 import UI.Shell as Shell
 import Utils.Hot (newHot)
 
@@ -25,7 +28,8 @@ page :: Store -> Effect Nut
 page store = do
   applications <- newHot ([] :: Array Application)
   snapshots <- newHot ([] :: Array SnapshotSummary)
-  form <- newHot { newCompany: "", newRole: "", newDate: "", newNotes: "" }
+  today <- dayText <$> nowDate
+  form <- newHot { newCompany: "", newRole: "", newDate: today, newNotes: "" }
   let
     reload = do
       ask store Api.applications applications.push
@@ -104,7 +108,7 @@ page store = do
         , Shell.row
             [ textField "Company" "" (\t -> edit (_ { newCompany = t }))
             , textField "Role title" "" (\t -> edit (_ { newRole = t }))
-            , textField "Date (YYYY-MM-DD)" "" (\t -> edit (_ { newDate = t }))
+            , dayPicker "Date" today today (\t -> edit (_ { newDate = t }))
             , textField "Notes" "" (\t -> edit (_ { newNotes = t }))
             , button "Create" create
             ]

@@ -4,7 +4,7 @@ import Prelude
 
 import Data.Tuple (Tuple(..), fst, snd)
 import Deku.Control (text_)
-import Deku.Core (Nut, fixed)
+import Deku.Core (Nut)
 import Deku.DOM as D
 import Deku.DOM.Attributes as DA
 import Deku.Hooks (cycle, (<#~>))
@@ -72,10 +72,12 @@ main = do
     current.push (Tuple r nut)
 
   void $ runInBody
-    ( fixed
+    ( D.div [ DA.klass_ "app" ]
         [ nav (fst <$> current.poll)
-        , noticeBar store
-        , D.main_ [ cycle (snd <$> current.poll) ]
+        , D.div [ DA.klass_ "app-main" ]
+            [ noticeBar store
+            , D.main_ [ cycle (snd <$> current.poll) ]
+            ]
         ]
     )
 

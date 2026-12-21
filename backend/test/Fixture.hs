@@ -74,6 +74,7 @@ entry n kind tags dates =
     , entryTitle = "Entry"
     , entryOrganisation = Nothing
     , entryLocation = Nothing
+    , entryPlace = Nothing
     , entryUrl = Nothing
     , entryDates = dates
     , entryPriority = Nothing
@@ -97,7 +98,7 @@ section n kinds query maxEntries maxBullets =
   Section (uid n) "Section" (BindEntries kinds) query maxEntries maxBullets
 
 resumeProfile :: [Section] -> Profile
-resumeProfile = Profile (uid 100) "Profile" Resume "ats-plain"
+resumeProfile sections = Profile (uid 100) "Profile" Resume "ats-plain" sections Nothing
 
 target :: [(Id Tag, Int)] -> Id Register -> [Id Register] -> Target
 target weights register chain =

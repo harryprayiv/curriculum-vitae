@@ -20,6 +20,7 @@ import Config
 import DB.Pool (connect)
 import DB.Schema (createTables)
 import Domain.Token (Secret (..))
+import Effect.Geocode (newGeocodeCache)
 import Effect.LibraryStore (newLibraryCell)
 import Effect.Pdf (TypstConfig (..))
 import Effect.SourceFetch (SourceSecrets (..))
@@ -60,6 +61,7 @@ run = bracket newLog closeLog $ \logger -> do
   github <- traverse readSecret (configGithubTokenFile config)
   tmdb <- traverse readSecret (configTmdbKeyFile config)
   calendar <- traverse readSecret (configCalendarUrlFile config)
+  places <- newGeocodeCache
   let env =
         AppEnv
           { envConfig = config
@@ -67,9 +69,10 @@ run = bracket newLog closeLog $ \logger -> do
           , envLibrary = cell
           , envChanges = changes
           , envSecret = Secret secret
-          , envTypst = TypstConfig (configTypst config) (configTemplateDir config) templates
+          , envTypst = TypstConfig (configTypst config) (configTemplateDir config) templates (configFontDir config)
           , envHttp = manager
           , envSources = SourceSecrets github tmdb (mfilter (not . T.null) calendar)
+          , envPlaces = places
           , envLog = logger
           }
       settings host port = Warp.setHost (fromString host) (Warp.setPort port Warp.defaultSettings)
@@ -83,6 +86,10 @@ run = bracket newLog closeLog $ \logger -> do
         "No index.html in "
           <> T.pack (configStaticDir config)
           <> ". Build the frontend first (cv-frontend in the dev shell)."
+  case configFontDir config of
+    Just _ -> pure ()
+    Nothing ->
+      logError logger "startup" "CV_FONT_DIR is not set. Templates that ask for Inter or Source Serif 4 are set in Libertinus Serif instead."
   logInfo logger "startup" $
     "editor on "
       <> T.pack (configEditorHost config)

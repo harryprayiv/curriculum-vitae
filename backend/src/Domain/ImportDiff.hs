@@ -176,6 +176,7 @@ acceptEvents general entry bulletIds now staged fields tags =
       , entryTitle = importedTitle fields
       , entryOrganisation = importedOrganisation fields
       , entryLocation = importedLocation fields
+      , entryPlace = Nothing
       , entryUrl = importedUrl fields
       , entryDates = importedDates fields
       , entryPriority = importedPriority fields

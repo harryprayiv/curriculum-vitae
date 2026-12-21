@@ -4,11 +4,14 @@ import Prelude
 
 import API.Request (ApiError, get, post, postEmpty)
 import Data.Either (Either)
+import Data.Maybe (fromMaybe)
+import JSURI (encodeURIComponent)
 import Effect.Aff (Aff)
 import Types.Api (CommandResult, CoverageReport, LibraryView)
 import Types.Compose (Draft, LintWarning, ResolvedDocument)
 import Types.Core (ApplicationT, CandidateT, Id, SnapshotT, TokenT, unId)
 import Types.Events (Command, EventRecord)
+import Types.Place (Place)
 import Types.Import (Candidate, Decision, ImportRun, SourceSpec)
 import Types.Publish (Application, ApplicationCommand, Attachment, NewApplication, NotesUpdate, ShareToken, Snapshot, SnapshotSummary)
 import Types.Work (CalendarResult, CalendarUpload, WorkLogView)
@@ -78,6 +81,16 @@ workLog = get "/api/workdays"
 
 importCalendar :: CalendarUpload -> Aff (Either ApiError CalendarResult)
 importCalendar = post "/api/workdays/calendar"
+
+-- Places matching what has been typed so far. The backend asks the
+-- geocoder; the browser never does.
+places :: String -> Aff (Either ApiError (Array Place))
+places query = get ("/api/places?q=" <> fromMaybe "" (encodeURIComponent query))
+
+-- Where a snapshot downloads from in one export format. The format is its
+-- file extension.
+exportPath :: Id SnapshotT -> String -> String
+exportPath snapshot extension = "/api/snapshots/" <> unId snapshot <> "/export/" <> extension
 
 syncCalendar :: Aff (Either ApiError CalendarResult)
 syncCalendar = postEmpty "/api/workdays/calendar/sync"

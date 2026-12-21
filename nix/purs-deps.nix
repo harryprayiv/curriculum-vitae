@@ -50,6 +50,7 @@ with ps-pkgs; [
   foreign
   foreign-object
   integers
+  js-uri
   js-timers
   maybe
   newtype

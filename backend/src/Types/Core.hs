@@ -31,6 +31,7 @@ import qualified Data.Text as T
 import GHC.Generics (Generic)
 
 import Types.Id (Id)
+import Types.Place (HomeDetail, Place)
 
 -- A point on the calendar to the precision it is known: a month, or a year
 -- when the month is not known (D44). The month, when present, is 1 to 12;
@@ -166,12 +167,17 @@ data Variant = Variant
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
+-- entryLocation is a location typed as free text. entryPlace is a
+-- structured place; when it is present it is what documents print and
+-- entryLocation is ignored (D55). Entries stored before places existed
+-- read as having none.
 data Entry = Entry
   { entryId :: Id Entry
   , entryKind :: EntryKind
   , entryTitle :: Text
   , entryOrganisation :: Maybe Text
   , entryLocation :: Maybe Text
+  , entryPlace :: Maybe Place
   , entryUrl :: Maybe Text
   , entryDates :: DateRange
   , entryPriority :: Maybe Int
@@ -212,9 +218,14 @@ data ContactLine = ContactLine
 
 -- The person the documents are about. There is one Identity because there
 -- is one user. A user id would attach here and to every event.
+--
+-- identityPlace is the user's own address and identityHome says how much
+-- of it documents print (D56). With no identityHome nothing is printed.
 data Identity = Identity
   { identityName :: Text
   , identityContacts :: [ContactLine]
+  , identityPlace :: Maybe Place
+  , identityHome :: Maybe HomeDetail
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)

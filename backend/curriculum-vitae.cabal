@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name: curriculum-vitae
-version: 0.1.0.0
+version: 2.0.0.0
 synopsis: A single-user resume and CV builder that resolves documents from a tagged library
 license: AGPL-3.0-only
 author: Harry Pray IV
@@ -17,7 +17,7 @@ common shared
         LambdaCase
         OverloadedStrings
         TypeFamilies
-    ghc-options: -Wall -Wcompat -Wincomplete-record-updates -Wincomplete-uni-patterns -Wredundant-constraints
+    ghc-options: -Wall -Wcompat -Wincomplete-record-updates -Wincomplete-uni-patterns -Wredundant-constraints -Werror=missing-fields
 
 library
     import: shared
@@ -31,6 +31,7 @@ library
         Adapter.ICal
         Adapter.Imdb
         Adapter.ImdbPaste
+        Adapter.Photon
         Adapter.Tmdb
         App
         Config
@@ -40,6 +41,7 @@ library
         DB.Pool
         DB.Schema
         DB.SnapshotRows
+        Domain.Address
         Domain.Coverage
         Domain.Decide
         Domain.ImportDiff
@@ -47,13 +49,16 @@ library
         Domain.Lint
         Domain.Query
         Domain.Resolve
+        Domain.Sheet
         Domain.Token
         Domain.WorkMatch
         Effect.ApplicationStore
         Effect.Clock
         Effect.GenUUID
+        Effect.Geocode
         Effect.ImportStore
         Effect.LibraryStore
+        Effect.Office
         Effect.Pdf
         Effect.SnapshotStore
         Effect.SourceFetch
@@ -61,12 +66,18 @@ library
         Infrastructure.SSE
         Logging
         Render.Html
+        Render.JsonResume
+        Render.Latex
+        Render.Markdown
+        Render.Outline
+        Render.PlainText
         Server.EditorServer
         Server.Env
         Server.ShareServer
         Service.TrackApplications
         Service.RecordWorkDays
         Service.Error
+        Service.Exporting
         Service.RunImports
         Service.Publishing
         State.ApplicationMachine
@@ -74,14 +85,18 @@ library
         Types.Compose
         Types.Core
         Types.Events
+        Types.Export
         Types.Id
         Types.Import
         Types.Json
+        Types.Place
         Types.Publish
+        Types.Style
         Types.Work
     build-depends:
         base >=4.17 && <5
       , aeson
+      , aeson-pretty
       , async
       , base64-bytestring
       , bytestring
@@ -133,11 +148,14 @@ test-suite curriculum-vitae-tests
     other-modules:
         Fixture
         Test.DecideSpec
+        Test.ExportSpec
         Test.ICalSpec
         Test.ImdbPasteFixture
         Test.ImdbPasteSpec
         Test.ImportSpec
         Test.MachineSpec
+        Test.PhotonSpec
+        Test.PlaceStyleSpec
         Test.QuerySpec
         Test.ResolveSpec
         Test.RollSpec
@@ -159,3 +177,4 @@ test-suite curriculum-vitae-tests
       , text
       , time
       , uuid
+      , servant

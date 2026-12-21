@@ -17,8 +17,11 @@
 #                 token in .dev/github-token, a TMDb key in .dev/tmdb-key
 #                 and the work calendar's published link in
 #                 .dev/work-calendar-url are used when those files exist.
+#                 The place search asks the public Photon server unless
+#                 .dev/geocoder-url names another one, or holds the word
+#                 off.
 #   cv-test       run the backend tests
-{ pkgs, name, psCommand }:
+{ pkgs, name, psCommand, fonts }:
 
 let
   inherit (pkgs) lib;
@@ -163,7 +166,7 @@ let
 
   cv-run = pkgs.writeShellApplication {
     name = "cv-run";
-    runtimeInputs = [ pkgs.typst pkgs.coreutils cv-backup ];
+    runtimeInputs = [ pkgs.typst pkgs.pandoc pkgs.coreutils cv-backup ];
     text = ''
       ${root}
       if [ -s "$DEV/backup-dir" ]; then
@@ -183,6 +186,15 @@ let
       export CV_TYPST_BIN="${pkgs.typst}/bin/typst"
       export CV_TEMPLATE_DIR="$ROOT/backend/templates"
       export CV_STATIC_DIR="$ROOT/frontend/dist"
+      export CV_FONT_DIR="${fonts}"
+      export CV_PANDOC_BIN="${pkgs.pandoc}/bin/pandoc"
+      if [ -s "$DEV/geocoder-url" ]; then
+        CV_GEOCODER_URL="$(head -n 1 "$DEV/geocoder-url")"
+        export CV_GEOCODER_URL
+        echo "Place search: $CV_GEOCODER_URL (from $DEV/geocoder-url)"
+      else
+        echo "Place search: the public Photon server, photon.komoot.io. What you type in a place box is sent there. Write off into $DEV/geocoder-url to switch it off."
+      fi
       if [ -s "$DEV/github-token" ]; then
         export CV_GITHUB_TOKEN_FILE="$DEV/github-token"
         echo "Using the GitHub token in $DEV/github-token"

@@ -8,11 +8,51 @@
     "templateLayout": "plain"
   },
   {
+    "templateId": "compact",
+    "templateName": "Compact",
+    "templateAtsSafe": true,
+    "templateDocuments": ["Resume"],
+    "templateTypst": "compact",
+    "templateLayout": "compact"
+  },
+  {
     "templateId": "classic",
     "templateName": "Classic",
     "templateAtsSafe": false,
     "templateDocuments": ["Resume", "CoverLetter"],
     "templateTypst": "classic",
     "templateLayout": "classic"
+  },
+  {
+    "templateId": "modern",
+    "templateName": "Modern",
+    "templateAtsSafe": false,
+    "templateDocuments": ["Resume", "CoverLetter"],
+    "templateTypst": "modern",
+    "templateLayout": "modern"
+  },
+  {
+    "templateId": "sidebar",
+    "templateName": "Sidebar",
+    "templateAtsSafe": false,
+    "templateDocuments": ["Resume"],
+    "templateTypst": "sidebar",
+    "templateLayout": "sidebar"
+  },
+  {
+    "templateId": "academic",
+    "templateName": "Academic CV",
+    "templateAtsSafe": false,
+    "templateDocuments": ["Resume"],
+    "templateTypst": "academic",
+    "templateLayout": "academic"
+  },
+  {
+    "templateId": "credits",
+    "templateName": "Credits (film and TV crew)",
+    "templateAtsSafe": false,
+    "templateDocuments": ["Resume"],
+    "templateTypst": "credits",
+    "templateLayout": "credits"
   }
 ]
