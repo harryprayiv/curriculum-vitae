@@ -17,11 +17,10 @@
 #                 token in .dev/github-token, a TMDb key in .dev/tmdb-key
 #                 and the work calendar's published link in
 #                 .dev/work-calendar-url are used when those files exist.
-#                 The place search asks the public Photon server unless
-#                 .dev/geocoder-url names another one, or holds the word
-#                 off.
-#   cv-test       run the backend tests
-{ pkgs, name, psCommand, fonts }:
+#                 The place search answers from the local gazetteer and
+#                 sends nothing anywhere, unless .dev/geocoder-url holds
+#                 the address of a Photon server.
+{ pkgs, name, psCommand, fonts, gazetteer }:
 
 let
   inherit (pkgs) lib;
@@ -188,12 +187,16 @@ let
       export CV_STATIC_DIR="$ROOT/frontend/dist"
       export CV_FONT_DIR="${fonts}"
       export CV_PANDOC_BIN="${pkgs.pandoc}/bin/pandoc"
-      if [ -s "$DEV/geocoder-url" ]; then
+      export CV_GAZETTEER_DIR="${gazetteer}"
+      # The place search answers from the gazetteer above with no request
+      # to anywhere. Only a server address in .dev/geocoder-url sends it
+      # elsewhere.
+      if [ -s "$DEV/geocoder-url" ] && [ "$(head -n 1 "$DEV/geocoder-url")" != "off" ]; then
         CV_GEOCODER_URL="$(head -n 1 "$DEV/geocoder-url")"
         export CV_GEOCODER_URL
-        echo "Place search: $CV_GEOCODER_URL (from $DEV/geocoder-url)"
+        echo "Place search: the Photon server at $CV_GEOCODER_URL (from $DEV/geocoder-url). What you type in a place box is sent there. Delete that file to search on this machine only."
       else
-        echo "Place search: the public Photon server, photon.komoot.io. What you type in a place box is sent there. Write off into $DEV/geocoder-url to switch it off."
+        echo "Place search: local, from the gazetteer in the Nix store. Nothing is sent anywhere."
       fi
       if [ -s "$DEV/github-token" ]; then
         export CV_GITHUB_TOKEN_FILE="$DEV/github-token"

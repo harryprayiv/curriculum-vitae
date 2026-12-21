@@ -30,6 +30,26 @@
       flake = false;
     };
 
+    # Hylograph draws the two pictures on the Why page. Pinned to the
+    # versions in registry package set 77.4.0, the set frontend/spago.yaml
+    # names. Pure PureScript with small foreign modules; no npm packages.
+    purescript-hylograph-graph = {
+      url = "github:afcondon/purescript-hylograph-graph/4b359acca62491ada8eaff013f676997b5ecd608";
+      flake = false;
+    };
+    purescript-hylograph-transitions = {
+      url = "github:afcondon/purescript-hylograph-transitions/1fa36e3eb5edab352913b5c7abae2713134405cf";
+      flake = false;
+    };
+    purescript-hylograph-selection = {
+      url = "github:afcondon/purescript-hylograph-selection/5836539e39dd59d5b8c9f1297abeeda0db1186ce";
+      flake = false;
+    };
+    purescript-hylograph-layout = {
+      url = "github:afcondon/purescript-hylograph-layout/d86ead14c603448dbf219110c7ee51bf08c4fa66";
+      flake = false;
+    };
+
     flake-utils.url = "github:numtide/flake-utils";
   };
 

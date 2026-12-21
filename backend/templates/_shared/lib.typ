@@ -59,7 +59,23 @@
 }
 
 // The entries a roll lists under an entry, as one line.
-#let roll-line(items) = items.map(i => if i.riYears == "" { i.riTitle } else { i.riTitle + " (" + i.riYears + ")" }).join(", ")
+// What the roll says about the entries it had no room for, "and 109
+// more", comes last. A document from before overflow has none.
+#let roll-more(e) = e.at("reRollMore", default: none)
+#let has-roll(e) = e.reRoll.len() > 0 or roll-more(e) != none
+#let roll-line(e) = {
+  let listed = e.reRoll.map(i => if i.riYears == "" { i.riTitle } else { i.riTitle + " (" + i.riYears + ")" })
+  let more = roll-more(e)
+  (listed + if more == none { () } else { (more,) }).join(", ")
+}
+
+// What a section says about the items it had no room for: "and 12 more".
+#let more-line(s, small) = {
+  let more = s.at("rsMore", default: none)
+  if more != none {
+    block(above: 0.6em, below: 0.6em, text(size: small, style: "italic", more))
+  }
+}
 
 // "Title, Organisation" as two strings.
 #let role-of(r) = (r.refTitle, r.refOrganisation).filter(x => x != none)

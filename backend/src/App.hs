@@ -20,7 +20,8 @@ import Config
 import DB.Pool (connect)
 import DB.Schema (createTables)
 import Domain.Token (Secret (..))
-import Effect.Geocode (newGeocodeCache)
+import Domain.Gazetteer (gazetteerSize)
+import Effect.Geocode (PlaceSource (..), loadGazetteer, newGeocodeCache)
 import Effect.LibraryStore (newLibraryCell)
 import Effect.Pdf (TypstConfig (..))
 import Effect.SourceFetch (SourceSecrets (..))
@@ -62,6 +63,25 @@ run = bracket newLog closeLog $ \logger -> do
   tmdb <- traverse readSecret (configTmdbKeyFile config)
   calendar <- traverse readSecret (configCalendarUrlFile config)
   places <- newGeocodeCache
+  -- Where places come from (D70): a Photon server only when the
+  -- configuration names one, otherwise the local gazetteer, otherwise
+  -- nowhere.
+  placeSource <- case (configGeocoder config, configGazetteerDir config) of
+    (Just url, _) -> do
+      logInfo logger "startup" ("place search asks the Photon server at " <> url <> "; what is typed in a place box is sent there")
+      pure (PhotonPlaces url)
+    (Nothing, Just dir) -> do
+      loaded <- loadGazetteer dir
+      case loaded of
+        Right gaz -> do
+          logInfo logger "startup" ("place search is local: " <> T.pack (show (gazetteerSize gaz)) <> " places from " <> T.pack dir)
+          pure (LocalPlaces gaz)
+        Left reason -> do
+          logError logger "startup" ("the gazetteer in " <> T.pack dir <> " could not be read, so place search is off: " <> reason)
+          pure NoPlaces
+    (Nothing, Nothing) -> do
+      logInfo logger "startup" "place search is off: CV_GAZETTEER_DIR is not set"
+      pure NoPlaces
   let env =
         AppEnv
           { envConfig = config
@@ -73,6 +93,7 @@ run = bracket newLog closeLog $ \logger -> do
           , envHttp = manager
           , envSources = SourceSecrets github tmdb (mfilter (not . T.null) calendar)
           , envPlaces = places
+          , envPlaceSource = placeSource
           , envLog = logger
           }
       settings host port = Warp.setHost (fromString host) (Warp.setPort port Warp.defaultSettings)

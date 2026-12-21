@@ -22,12 +22,12 @@ import Effect.Now (nowDate)
 import Effect.Ref as Ref
 import Effect.Timer (clearTimeout, setTimeout)
 import FRP.Poll (Poll)
-import Store (Notice(..), Store, ask, loaded)
+import Store (Choice, Notice(..), Store, ask, loaded)
 import Types.Api (LibraryView)
 import Types.Compose (Draft, LintWarning, Mark(..), Profile, Recipient, RenderOverride, ResolveWarning(..), ResolvedDocument, Section, emptyOverride)
 import Types.Core (Id, ItemRef(..), ProfileT, SectionT, TargetT, unId)
 import Types.Events (Command(..))
-import Types.Place (Place)
+import Types.Place (Place, PlaceSearchKind)
 import Types.Publish (Application, ApplicationStatus(..), Snapshot)
 import Types.RemoteData (RemoteData(..))
 import UI.DatePick (dayPicker)
@@ -38,14 +38,6 @@ import UI.Preview (preview)
 import UI.Shell as Shell
 import Utils.Format (dayText, parseDay)
 import Utils.Hot (newHot)
-
--- What the composer has chosen. Nothing means no Profile or no Target is
--- chosen yet.
-type Choice =
-  { profile :: Maybe (Id ProfileT)
-  , target :: Maybe (Id TargetT)
-  , override :: RenderOverride
-  }
 
 -- The recipient as typed. Every box is text, so a half-typed date is not an
 -- error until it is read.
@@ -88,7 +80,7 @@ toRecipient form
 page :: Store -> Effect Nut
 page store = do
   today <- dayText <$> nowDate
-  choice <- newHot ({ profile: Nothing, target: Nothing, override: emptyOverride } :: Choice)
+  let choice = store.choice
   -- The recipient boxes. shown is what the boxes display and is pushed only
   -- when something other than typing changes them (filling from an
   -- application, clearing), so typing never rebuilds the box being typed
@@ -238,12 +230,13 @@ page store = do
                           sections
                       )
                   , smallButton "Reset to the profile" (change (_ { override = emptyOverride }))
+                  , D.p_ [ D.a [ DA.href_ "#/why" ] [ text_ "Something missing? Ask why." ] ]
                   ]
         , marks library c
         ]
 
     -- The recipient boxes. Built again only when shown is pushed.
-    recipientControls :: Boolean -> Array Application -> RecipientForm -> Nut
+    recipientControls :: PlaceSearchKind -> Array Application -> RecipientForm -> Nut
     recipientControls searchable drafted form =
       D.div_
         [ D.h3_ [ text_ "Addressed to" ]

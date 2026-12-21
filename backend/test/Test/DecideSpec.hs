@@ -88,7 +88,7 @@ spec = do
 
   describe "profiles and targets" $ do
     it "keeps paragraphs out of resumes and entries out of letters" $ do
-      let bad = (resumeProfile []) {profileSections = [Section (uid 50) "S" BindParagraphs QTrue 3 0]}
+      let bad = (resumeProfile []) {profileSections = [Section (uid 50) "S" BindParagraphs QTrue 3 0 Nothing]}
       refused baseLibrary (ProfileSaved bad) `shouldBe` True
       refused baseLibrary (ProfileSaved (resumeProfile [section 50 [Employment] QTrue 3 3]) {profileDocument = CoverLetter})
         `shouldBe` True

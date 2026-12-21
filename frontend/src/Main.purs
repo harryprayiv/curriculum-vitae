@@ -4,6 +4,7 @@ import Prelude
 
 import Data.Tuple (Tuple(..), fst, snd)
 import Deku.Control (text_)
+import UI.Theme (loadTheme)
 import Deku.Core (Nut)
 import Deku.DOM as D
 import Deku.DOM.Attributes as DA
@@ -13,6 +14,7 @@ import Effect (Effect)
 import Pages.Applications as Applications
 import Pages.Composer as Compose
 import Pages.Coverage as Coverage
+import Pages.Why as Why
 import Pages.Entries as Entries
 import Pages.ImportReview as Import
 import Pages.Paragraphs as Paragraphs
@@ -45,6 +47,8 @@ import Utils.SSE (openSSE)
 -- The editor has no sign-in. It is meant to be reachable on the LAN only.
 main :: Effect Unit
 main = do
+  -- Day or night, as chosen in this browser before, before anything is drawn.
+  theme <- loadTheme
   store <- newStore
   current <- newHot (Tuple Compose (mempty :: Nut))
   let
@@ -61,6 +65,7 @@ main = do
       Import -> Import.page store
       WorkLog -> WorkLog.page store
       People -> People.page store
+      Why -> Why.page store
       Coverage -> Coverage.page store
       Settings -> Settings.page store
 
@@ -73,7 +78,7 @@ main = do
 
   void $ runInBody
     ( D.div [ DA.klass_ "app" ]
-        [ nav (fst <$> current.poll)
+        [ nav theme (fst <$> current.poll)
         , D.div [ DA.klass_ "app-main" ]
             [ noticeBar store
             , D.main_ [ cycle (snd <$> current.poll) ]

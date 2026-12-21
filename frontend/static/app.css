@@ -3,7 +3,8 @@
    The editor is a working tool: a quiet frame around the one thing that
    should look like a finished document, the preview. Everything is built
    from the tokens in :root. The dark theme changes the tokens and nothing
-   else. No font, image or script is loaded from outside. */
+   else, and the user can hold the editor to day or night from the
+   navigation column. No font, image or script is loaded from outside. */
 
 :root {
   color-scheme: light dark;
@@ -35,8 +36,13 @@
   --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", Menlo, monospace;
 }
 
+/* Night. The same tokens with other values, in two places because CSS
+   has no way to share them: once for a system set to dark when the user
+   has not chosen Day, and once for the user choosing Night. UI.Theme puts
+   data-theme on the root element; with no attribute the system decides. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --bg: #151514;
     --surface: #1f1e1c;
     --surface-2: #262522;
@@ -55,8 +61,32 @@
     --warn-soft: #36301a;
     --nav-bg: #0f0f0e;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.3);
+    
   }
 }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #151514;
+  --surface: #1f1e1c;
+  --surface-2: #262522;
+  --ink: #ebe8e1;
+  --muted: #a19d93;
+  --line: #36342f;
+  --line-strong: #4a4740;
+  --accent: #8ab4e0;
+  --accent-ink: #10202f;
+  --accent-soft: #223244;
+  --bad: #f08a7c;
+  --bad-soft: #3a1f1b;
+  --good: #84c796;
+  --good-soft: #1c3223;
+  --warn: #e2c26a;
+  --warn-soft: #36301a;
+  --nav-bg: #0f0f0e;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.3);
+  
+}
+:root[data-theme="light"] { color-scheme: light; }
 
 * { box-sizing: border-box; }
 
@@ -114,7 +144,15 @@ a { color: var(--accent); }
 .nav-link:hover { color: var(--nav-strong); background: rgba(255, 255, 255, 0.07); }
 .nav-link.active { color: var(--nav-strong); background: rgba(255, 255, 255, 0.11); border-left-color: #8ab4e0; font-weight: 600; }
 
+.theme { display: flex; margin: 1.4rem 0.6rem 0; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: var(--radius-small); overflow: hidden; }
+.theme-option { flex: 1; font: inherit; font-size: 0.78rem; color: var(--nav-ink); background: none; border: 0; padding: 0.3rem 0.2rem; cursor: pointer; }
+.theme-option + .theme-option { border-left: 1px solid rgba(255, 255, 255, 0.18); }
+.theme-option:hover { color: var(--nav-strong); background: rgba(255, 255, 255, 0.07); }
+.theme-option.chosen { color: var(--nav-strong); background: rgba(255, 255, 255, 0.16); font-weight: 600; }
+
 @media (max-width: 860px) {
+  .theme { margin: 0 0 0 0.6rem; flex: none; }
+  .theme-option { padding: 0.3rem 0.6rem; }
   .app { grid-template-columns: 1fr; }
   .nav {
     position: static;
@@ -303,6 +341,11 @@ table.workdays select { max-width: 22rem; }
 .place-credit { font-size: 0.7rem; color: var(--muted); padding: 0.3rem 0.55rem 0.2rem; border-top: 1px solid var(--line); margin-top: 0.2rem; }
 .place-chosen { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius-small); background: var(--surface-2); padding: 0.5rem 0.9rem; }
 
+/* ── Overflow boxes ────────────────────────────────────────────────── */
+
+.overflow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.65rem 0.95rem; margin: 0.4rem 0; }
+.preview .more { font-style: italic; }
+
 /* ── Style editor ──────────────────────────────────────────────────── */
 
 .swatches { display: flex; flex-wrap: wrap; gap: 0.4rem; }
@@ -466,3 +509,59 @@ table.workdays select { max-width: 22rem; }
   table.list { display: block; overflow-x: auto; }
   .notice { padding: 0.6rem 0.9rem; }
 }
+
+/* ── Why ───────────────────────────────────────────────────────────── */
+.why-grid { display: grid; grid-template-columns: minmax(17rem, 23rem) minmax(0, 1fr); gap: 1.4rem; align-items: start; }
+@media (max-width: 1050px) { .why-grid { grid-template-columns: 1fr; } }
+.why-grid .field { align-items: stretch; }
+.why-grid input[type="text"] { min-width: 0; width: 100%; }
+.why-link { display: inline-block; text-align: left; background: transparent; border: 0; padding: 0.12rem 0.3rem; margin: 0; color: var(--accent); font: inherit; cursor: pointer; border-radius: 4px; }
+.why-link:hover { background: var(--accent-soft); }
+.why-items { display: flex; flex-wrap: wrap; gap: 0.1rem 0.5rem; margin: 0.3rem 0; }
+.why-items.column { flex-direction: column; }
+.why-list-row { padding: 0.15rem 0; border-bottom: 1px solid var(--line); }
+.why-list-row:last-child { border-bottom: 0; }
+.why-list-row .muted { display: block; padding-left: 0.3rem; }
+.why-verdict { font-weight: 600; margin: 0.3rem 0; }
+.why-verdict.printed { color: var(--good); }
+.why-verdict.left-out { color: var(--bad); }
+.why-chart { overflow-x: auto; margin: 0.7rem 0 0.3rem; }
+.why-chart svg { display: block; width: 100%; height: auto; font: 0.8rem var(--ui); }
+.why-trace, .why-stage { border: 1px solid var(--line); border-radius: var(--radius); padding: 0.45rem 0.7rem; margin: 0.4rem 0; }
+.why-trace.printed { border-left: 4px solid var(--good); }
+.why-trace.left-out { border-left: 4px solid var(--bad); }
+.why-trace summary, .why-stage summary { cursor: pointer; }
+.why-steps { margin: 0.5rem 0; padding-left: 1.5rem; }
+.why-step { padding: 0.2rem 0; }
+.why-step-mark { margin-left: 0.6rem; font-size: 0.82em; padding: 0.02rem 0.4rem; border-radius: 999px; }
+.why-step.passed .why-step-mark { background: var(--good-soft); color: var(--good); }
+.why-step.failed .why-step-mark { background: var(--bad-soft); color: var(--bad); }
+.why-step.failed .why-step-title { font-weight: 600; }
+.why-step.skipped { color: var(--muted); }
+.why-step.skipped .why-step-mark { border: 1px solid var(--line-strong); }
+.why-step-detail { font-size: 0.92em; margin: 0.1rem 0 0.2rem; }
+.why-rule { list-style: none; padding: 0; margin: 0.2rem 0; font-size: 0.9em; }
+.why-rule .holds { color: var(--good); }
+.why-rule .fails { color: var(--bad); font-weight: 600; }
+.why-settings { margin: 0.3rem 0; padding-left: 1.2rem; font-size: 0.93em; }
+
+.gates .gate-head { fill: var(--muted); font-size: 11.5px; }
+.gates .gate-row { cursor: pointer; }
+.gates .gate-hit { fill: transparent; }
+.gates .gate-row:hover .gate-hit { fill: var(--accent-soft); }
+.gates .gate-name { fill: var(--ink); font-size: 13px; }
+.gates .gate-line { stroke: var(--line-strong); stroke-width: 2; }
+.gates .gate.passed { fill: var(--good); }
+.gates .gate.failed { fill: var(--bad); stroke: var(--bad-soft); stroke-width: 3; }
+.gates .gate.skipped { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.5; }
+.gates .printed .gate-result { fill: var(--good); font-weight: 600; font-size: 13px; }
+.gates .left-out .gate-result { fill: var(--bad); font-weight: 600; font-size: 13px; }
+
+.flow .ribbon { stroke: none; }
+.flow .ribbon.kept, .flow .ribbon.printed { fill: var(--good); fill-opacity: 0.28; }
+.flow .ribbon.stopped { fill: var(--bad); fill-opacity: 0.22; }
+.flow .box.kept rect { fill: var(--line-strong); }
+.flow .box.printed rect { fill: var(--good); }
+.flow .box.stopped rect { fill: var(--bad); }
+.flow .flow-name { fill: var(--ink); font-size: 13px; }
+.flow .box.printed .flow-name { font-weight: 600; }

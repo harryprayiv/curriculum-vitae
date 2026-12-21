@@ -6,6 +6,8 @@ module Types.Api (
   PinRow (..),
   CoverageReport (..),
   Changed (..),
+  PlaceSearch (..),
+  LocationSuggestion (..),
 ) where
 
 import Data.Aeson (FromJSON, ToJSON)
@@ -18,6 +20,7 @@ import GHC.Generics (Generic)
 import Types.Compose
 import Types.Core
 import Types.Id (Id)
+import Types.Place (Place)
 import Types.Work (DayCount)
 
 data LinkInfo = LinkInfo
@@ -25,6 +28,26 @@ data LinkInfo = LinkInfo
   , linkInfoAdapter :: Text
   , linkInfoSourceId :: Text
   , linkInfoSyncedAt :: UTCTime
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
+-- Where the place boxes get their places (D70): nowhere, the gazetteer on
+-- this machine, or a server the configuration names.
+data PlaceSearch
+  = SearchOff
+  | SearchLocal
+  | SearchRemote
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
+-- One location written as free text, the entries that carry it and have
+-- no place yet, and the places it could be (D72).
+data LocationSuggestion = LocationSuggestion
+  { suggestionText :: Text
+  , suggestionEntries :: [Id Entry]
+  , suggestionTitles :: [Text]
+  , suggestionPlaces :: [Place]
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
@@ -49,9 +72,7 @@ data LibraryView = LibraryView
   , viewRolls :: [Roll]
   , viewPeople :: [Person]
   , viewDayCounts :: [DayCount]
-  , viewPlaceSearch :: Bool
-  -- ^ Whether a geocoder is configured. With none, places are typed by
-  -- hand.
+  , viewPlaceSearch :: PlaceSearch
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)

@@ -95,7 +95,7 @@ build events = case decideAll templates baseLibrary events of
 
 section :: Word32 -> [EntryKind] -> Query -> Int -> Int -> Section
 section n kinds query maxEntries maxBullets =
-  Section (uid n) "Section" (BindEntries kinds) query maxEntries maxBullets
+  Section (uid n) "Section" (BindEntries kinds) query maxEntries maxBullets Nothing
 
 resumeProfile :: [Section] -> Profile
 resumeProfile sections = Profile (uid 100) "Profile" Resume "ats-plain" sections Nothing

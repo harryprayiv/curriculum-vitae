@@ -6,12 +6,16 @@ The specification is `.inference/curriculum-vitae.allium`. It is the source of t
 
 ## What version 2 added
 
-- **Places.** An entry, your own address and a cover letter's recipient can each hold a structured place: city, region, country, street, postcode and coordinates. A place box searches as you type and every part can be corrected by hand. See Place search below for what leaves the machine.
+- **Places.** An entry, your own address and a cover letter's recipient can each hold a structured place: city, region, country, street, postcode and coordinates. A place box searches as you type and every part can be corrected by hand.
 - **Date pickers.** Every date box has a calendar beside it. Entry dates pick a month or a year alone; letter, application, reference and work log dates pick a day. Typing the date still works.
 - **Styles.** A profile carries a style: paper (US Letter or A4), density, one of eight accent colours, fonts, how places are written ("Boston, MA" or with the country) and how dates are written ("Mar 2020", "March 2020", "03/2020" or the year alone).
 - **Templates.** Seven instead of two: ATS plain, Compact, Classic, Modern, Sidebar, Academic CV and Credits (film and TV crew, one row per credit). ATS plain and Compact are ATS-safe.
 - **Formats.** A published snapshot downloads as PDF, Word (.docx), OpenDocument (.odt), RTF, plain text, Markdown, HTML, LaTeX and JSON Resume.
-- **The editor's look.** A navigation column, a light and a dark theme that follow the system setting, and a preview that shows the template's layout, the accent colour and the fonts.
+- **The editor's look.** A navigation column, a light and a dark theme, and a preview that shows the template's layout, the accent colour and the fonts.
+
+Version 2.1 made the place search local, added the count of left-out items, the conversion of old location texts, the Day and Night buttons, and Word and plain text downloads on the share page. Each has a section below.
+
+Version 2.2 added the Why page, which says why an item is or is not printed. It has a section below. It stores nothing new, so a database from 2.0 or 2.1 opens unchanged.
 
 A database made by version 1 opens unchanged. Nothing is migrated: every field version 2 added is optional, an entry with no place prints its location text as before, and a profile with no style prints as it did.
 
@@ -76,7 +80,8 @@ All through environment variables. Secrets are named by file.
 | `CV_WORK_CALENDAR_URL_FILE` | unset | optional; a file holding the work calendar's published link |
 | `CV_FONT_DIR` | unset | a directory of font files for Typst; the flake supplies Inter and Source Serif 4 |
 | `CV_PANDOC_BIN` | `pandoc` | makes the docx, odt and rtf downloads |
-| `CV_GEOCODER_URL` | `https://photon.komoot.io` | the Photon server the place search asks; `off` switches the search off |
+| `CV_GAZETTEER_DIR` | unset | a directory holding `cities.tsv`, `countries.tsv` and `regions.tsv`; the place search answers from it with no request to anywhere |
+| `CV_GEOCODER_URL` | unset | when set, the place search asks this Photon server over HTTP in place of the gazetteer |
 
 ## Security
 
@@ -84,12 +89,57 @@ The editor has no authentication. Bind it to a LAN address and open its port onl
 
 ## Place search
 
-A place box sends what you type to a geocoder and lists the places it finds. The geocoder is [Photon](https://github.com/komoot/photon) (Apache-2.0), which answers from OpenStreetMap data.
+A place box lists cities, towns and villages as you type. It answers from a gazetteer on this machine and sends nothing anywhere.
 
-- The backend makes the request. The browser never contacts the geocoder, and the editor page loads nothing from outside.
-- What you type into a place box is sent to the configured server, from this machine's address. By default that is the public server at photon.komoot.io, which is run by komoot and asks for fair use. A request goes out a third of a second after you stop typing, for texts of three characters or more, and each distinct text is asked once and remembered until the backend restarts.
-- To switch the search off in development, write the word `off` into `.dev/geocoder-url`. To use another Photon server, write its address there instead, with no trailing slash. On NixOS the option is `services.curriculum-vitae.geocoderUrl`; `null` switches the search off.
-- With the search off, or the server out of reach, "Enter by hand" in the place box takes every part of a place as typed.
+- The gazetteer is about 235,000 places with more than 500 people, from [GeoNames](https://www.geonames.org) (CC BY 4.0). The Nix build fetches the data once by hash and turns it into three tab-separated files in the Nix store; `CV_GAZETTEER_DIR` names their directory, and `cv-run` and the NixOS module set it. The backend reads them into memory at start, which adds about 170 MB to its memory.
+- Type a name, then narrow it with a state, a region or a country: `boston ma`, `boston uk`, `montreal`, `milton, massachusetts`. Accents are optional.
+- It knows places, not streets. A street, a postcode or a venue's name is typed into the boxes under "Street, postcode and the rest" once the city is chosen. "Enter by hand" skips the search.
+- Region names are known for the United States, Canada and the United Kingdom. A city elsewhere is found with its country and no region; type the region in.
+- A Photon server can be used instead, and only if you name one: write its address into `.dev/geocoder-url`, or set `services.curriculum-vitae.geocoderUrl`. What you type in a place box is then sent to that server. With neither set, no place search request leaves the machine.
+
+### Converting old location texts
+
+When entries have a location as text and no place, the Entries page shows how many and a button, "Convert location texts to places". It groups those entries by their text, looks each text up in the gazetteer, and shows the matches. A text with exactly one match is chosen already; a text with several is left for you to choose; a text with none is left alone. "Convert the chosen texts" gives every entry of each chosen group its place in one step. The location text stays on the entry.
+
+## What reaches the network
+
+The editor page loads nothing from outside, and the backend makes no request on its own. Dates and times come from the clock of the machine and of the browser. Fonts and the gazetteer are files in the Nix store. The backend makes an outside request only when you ask for one of these:
+
+- an import from GitHub or TMDb on the Import page;
+- "Sync" on the Work log page, when a calendar link is configured;
+- the place search, only when a Photon server is configured.
+
+## Day and night
+
+The navigation column has three buttons: Auto, Day and Night. Auto follows the system's light or dark setting. The choice is kept in the browser's local storage, so each browser has its own. The preview is a light sheet in both, because that is what is printed.
+
+## Fitting a section: counting what is left out
+
+A list that has more items than room can end with a count of the rest.
+
+- **Under an entry.** The list of other entries printed under an entry (the credits under a job) has "At most" and, beside it, "Count the entries left out". Ticked, the line ends "..., and 109 more". The words after the number can be changed, for example to "more credits".
+- **A section.** Each section of entries or skills has the same tick box next to its maximum. Ticked, the section ends with a line of its own: "and 12 more credits".
+
+The count is what the list would have shown with no limit, less what it shows. It does not count entries you excluded or entries printed in full elsewhere in the document.
+
+## Why something is or is not printed
+
+Open **Why** under Tools, or follow "Something missing? Ask why." in the composer. The page speaks about the document chosen in the composer: the same profile and target, with the same sections switched off or reordered.
+
+A document has lists. Each section of the profile is a list, and so is the list of entries printed under a job. An item gets into a list by passing that list's checks, in order: the section is switched on, the item is a kind the list takes, it is not excluded, its tags meet the list's rule, it has enough work days, it is not already printed somewhere else in the document, and it ranks within the limit.
+
+There are two ways to ask.
+
+- **About one item.** Type part of its title under "Find an item" and click it. The page says whether the document prints it and shows one row for every list that could hold it. A row reads left to right: a filled dot is a check it passed, the large marked dot is the check that stopped it, a hollow dot was not reached. Under the picture each list has the same checks in words. For the tag rule it writes the rule out one line per part and marks the parts the item does not meet. For the limit it gives the item's rank, the order used, and the last item that did get in.
+- **About one list.** Click a list under "Lists in this document", or a row of the item picture. The page shows the list's settings in words and a flow picture: everything that could be in the list enters on the left, each check that stops something sends a ribbon off to a box naming the check, and what reaches the right is printed. Below the picture, each check lists the items it stopped. Click any of them to ask about that item.
+
+For a credit that should be under a job and is not, find the credit, read the row for "List under: (the job)", and open that list to see what took its place.
+
+The page changes nothing. The backend works out every answer and reads what is printed from the same resolver that makes the document, so an explanation cannot say something different from the preview. If the two ever disagreed the explanation would say so on the page; the backend tests run every item of their sample libraries through every list to check that they do not.
+
+Skills and references sections are listed but not explained. They are worked out from the entries the document prints.
+
+The pictures are drawn with [Hylograph](https://github.com/afcondon/purescript-hylograph-selection) (MIT and ISC), pinned in `flake.nix`. It is PureScript and brings no npm package.
 
 ## Styles, templates and fonts
 
@@ -111,7 +161,7 @@ Each snapshot on the Snapshots page, and the snapshot just published on the Comp
 | LaTeX | the backend | one `.tex` file for pdflatex, xelatex or lualatex |
 | JSON Resume | the backend | the jsonresume.org schema; cover letter paragraphs and the lists under an entry have no place in it and are left out |
 
-The downloads are routes of the editor listener. The share listener still serves the page and the PDF and nothing else.
+The editor serves all nine formats. The share page, which is what a person with a share link sees, offers three: PDF, Word and plain text.
 
 ## Deploy on NixOS
 

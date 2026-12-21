@@ -26,7 +26,7 @@ plainText o =
         , "Re: " <> flat (letterRe l)
         ]
 
-    section s = T.toUpper (flat (osHeading s)) : map block (osBlocks s)
+    section s = T.toUpper (flat (osHeading s)) : map block (osBlocks s) <> maybe [] (pure . flat) (osMore s)
 
     block b =
       T.intercalate "\n" . filter (not . T.null) $ case b of

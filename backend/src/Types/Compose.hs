@@ -1,6 +1,7 @@
 module Types.Compose (
   Query (..),
   Binding (..),
+  Overflow (..),
   Section (..),
   RollOrder (..),
   Roll (..),
@@ -69,6 +70,20 @@ data Binding
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
+-- What a list says about the items it had no room for (D69).
+-- overflowWords are the words printed after the count: with "more" a list
+-- cut from 112 items to 3 ends "and 109 more"; with "more credits" it
+-- ends "and 109 more credits". A list with no Overflow says nothing about
+-- what it left out, which is how every list behaved before overflow
+-- existed.
+newtype Overflow = Overflow
+  { overflowWords :: Text
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
+-- sectionOverflow applies to sections of entries and of skills. Sections
+-- of paragraphs and of references ignore it.
 data Section = Section
   { sectionId :: Id Section
   , sectionHeading :: Text
@@ -76,6 +91,7 @@ data Section = Section
   , sectionQuery :: Query
   , sectionMaxEntries :: Int
   , sectionMaxBullets :: Int
+  , sectionOverflow :: Maybe Overflow
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
@@ -102,6 +118,7 @@ data Roll = Roll
   , rollMinDays :: Int
   , rollPins :: [Id Entry]
   , rollExclusions :: [Id Entry]
+  , rollOverflow :: Maybe Overflow
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
@@ -271,6 +288,9 @@ data RollItem = RollItem
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
+-- reRollMore is what the roll says about the entries it had no room for:
+-- "and 109 more". Renderers print it after the roll's last entry.
+--
 -- reDateText is reDates written in the profile's date style, and
 -- reLocation is the entry's place written to the profile's place detail.
 -- Renderers print both as given. reDateText is absent in documents
@@ -288,6 +308,7 @@ data ResolvedEntry = ResolvedEntry
   , reDescription :: Maybe ResolvedText
   , reBullets :: [ResolvedBullet]
   , reRoll :: [RollItem]
+  , reRollMore :: Maybe Text
   , reScore :: Int
   , rePinned :: Bool
   }
@@ -349,10 +370,14 @@ data SectionBody
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
+-- rsMore is what the section says about the items it had no room for,
+-- as the text to print: "and 12 more". It is absent when the section has
+-- no overflow setting or left nothing out.
 data ResolvedSection = ResolvedSection
   { rsId :: Id Section
   , rsHeading :: Text
   , rsBody :: SectionBody
+  , rsMore :: Maybe Text
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)

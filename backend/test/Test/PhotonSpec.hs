@@ -2,11 +2,10 @@ module Test.PhotonSpec (spec) where
 
 import qualified Data.ByteString.Lazy as LBS
 import Data.Either (isLeft)
-import Effectful (runPureEff)
 import Test.Hspec
 
 import Adapter.Photon
-import Effect.Geocode
+import Effect.Geocode (normalise)
 import Fixture (right)
 import Types.Place
 
@@ -69,6 +68,3 @@ spec = do
   it "normalises a query to lower case with single spaces" $
     normalise "  Boston   MA " `shouldBe` "boston ma"
 
-  it "answers a query shorter than three characters with no places" $ do
-    runPureEff (runGeocodePure places (searchPlaces "bo")) `shouldBe` Right []
-    fmap length (runPureEff (runGeocodePure places (searchPlaces "bos"))) `shouldBe` Right 3

@@ -20,12 +20,15 @@ package:
     - foreign
     - foreign-object
     - hyrule
+    - hylograph-layout
+    - hylograph-selection
     - integers
     - js-uri
     - js-timers
     - maybe
     - newtype
     - now
+    - numbers
     - ordered-collections
     - prelude
     - refs
@@ -39,6 +42,7 @@ package:
     - web-events
     - web-file
     - web-html
+    - web-storage
     - yoga-json
 workspace:
   packageSet:

@@ -40,7 +40,7 @@ worked n credit d =
           }
 
 roll :: Word32 -> Roll
-roll owner = Roll (uid owner) [Credit] (QTag tagLighting) NewestFirst 12 0 [] []
+roll owner = Roll (uid owner) [Credit] (QTag tagLighting) NewestFirst 12 0 [] [] Nothing
 
 -- A job and four credits. 21, 22 and 23 carry the lighting tag; 24 does
 -- not. 22 has three work days and 21 one.

@@ -7,6 +7,15 @@ module Domain.Resolve (
   fillPlaceholders,
   includedItems,
   rollYears,
+  Ranked (..),
+  trim,
+  rankEntries,
+  rankBullets,
+  rankParagraphs,
+  eligibleBullets,
+  RollPlan (..),
+  rollPlan,
+  recency,
 ) where
 
 import qualified Data.Char as Char
@@ -127,6 +136,13 @@ recency = \case
   Undated -> Nothing
   Dated start end -> Just (end, start)
 
+-- What a list says about the items it left out: "and 109 more". Nothing
+-- when the list has no overflow setting or left nothing out (D69).
+moreText :: Maybe Overflow -> Int -> Maybe Text
+moreText overflow left = case overflow of
+  Just (Overflow wording) | left > 0 -> Just ("and " <> T.pack (show left) <> " " <> T.strip wording)
+  _ -> Nothing
+
 data Ranked a = Ranked
   { rankedItem :: a
   , rankedScore :: Int
@@ -144,6 +160,123 @@ trim limit ranked
   where
     pinnedOnes = filter rankedPinned ranked
     pinnedCount = length pinnedOnes
+
+-- The ranking steps, shared with Domain.Explain so that an explanation and
+-- the document cannot disagree about order.
+
+-- Step 2 and 3 for the entries of one section: bound kind, not excluded,
+-- entry tags satisfy the query; best first.
+rankEntries :: Library -> Target -> Map ItemRef Mark -> Section -> [EntryKind] -> [Ranked (Entry, [(Int, Bullet)])]
+rankEntries lib target marks section kinds =
+  List.sortBy
+    (comparing entryKey)
+    [ Ranked (e, bullets) (entryScore e bullets) (Map.lookup (EntryRef (entryId e)) marks == Just Pinned)
+    | e <- Map.elems (libEntries lib)
+    , entryKind e `elem` kinds
+    , Map.lookup (EntryRef (entryId e)) marks /= Just Excluded
+    , satisfies (libTags lib) (entryTags e) (sectionQuery section)
+    , let bullets = eligibleBullets lib marks section e
+    ]
+  where
+    entryKey r =
+      let (e, _) = rankedItem r
+       in ( Down (rankedPinned r)
+          , Down (rankedScore r)
+          , Down (maybe 0 id (entryPriority e))
+          , Down (recency (entryDates e))
+          , entryId e
+          )
+    -- Step 3 for entries: the entry's own tag score plus the best eligible
+    -- bullet score when that is positive.
+    entryScore e bullets =
+      scoreTags target (entryTags e)
+        + List.foldl' max 0 (map (scoreTags target . bulletTags . snd) bullets)
+
+-- Step 2 for bullets: not excluded, and either untagged or admitted by
+-- the section query on the bullet's tags together with its entry's.
+-- The result keeps the entry's own bullet order, paired with position.
+eligibleBullets :: Library -> Map ItemRef Mark -> Section -> Entry -> [(Int, Bullet)]
+eligibleBullets lib marks section e =
+  [ (position', b)
+  | (position', bulletRef) <- zip [0 ..] (entryBullets e)
+  , Just b <- [Map.lookup bulletRef (libBullets lib)]
+  , Map.lookup (BulletRef (bulletId b)) marks /= Just Excluded
+  , null (bulletTags b) || satisfies (libTags lib) (List.nub (bulletTags b <> entryTags e)) (sectionQuery section)
+  ]
+
+rankBullets :: Target -> Map ItemRef Mark -> [(Int, Bullet)] -> [Ranked (Int, Bullet)]
+rankBullets target marks bullets =
+  List.sortBy
+    (comparing bulletKey)
+    [ Ranked (position', b) (scoreTags target (bulletTags b)) (bulletPinned b || Map.lookup (BulletRef (bulletId b)) marks == Just Pinned)
+    | (position', b) <- bullets
+    ]
+  where
+    bulletKey br =
+      let (position', b) = rankedItem br
+       in ( Down (rankedPinned br)
+          , Down (rankedScore br)
+          , Down (maybe 0 id (bulletPriority b))
+          , position'
+          , bulletId b
+          )
+
+rankParagraphs :: Library -> Target -> Map ItemRef Mark -> Section -> [Ranked Paragraph]
+rankParagraphs lib target marks section =
+  List.sortBy
+    (comparing paragraphKey)
+    [ Ranked p (scoreTags target (paragraphTags p)) (Map.lookup (ParagraphRef (paragraphId p)) marks == Just Pinned)
+    | p <- Map.elems (libParagraphs lib)
+    , Map.lookup (ParagraphRef (paragraphId p)) marks /= Just Excluded
+    , satisfies (libTags lib) (paragraphTags p) (sectionQuery section)
+    ]
+  where
+    paragraphKey r =
+      ( Down (rankedPinned r)
+      , Down (rankedScore r)
+      , Down (maybe 0 id (paragraphPriority (rankedItem r)))
+      , paragraphId (rankedItem r)
+      )
+
+-- What one roll lists, given the entries already in the document
+-- (claimed) and the days worked per entry. planMatched is every entry the
+-- roll would list with no limit, best first; planChosen is what it lists.
+data RollPlan = RollPlan
+  { planPins :: [Entry]
+  , planMatched :: [Entry]
+  , planRoom :: Int
+  , planChosen :: [Entry]
+  }
+
+rollPlan :: Library -> Map ItemRef Mark -> Map (Id Entry) Int -> Set.Set (Id Entry) -> Roll -> RollPlan
+rollPlan lib marks days claimed r = RollPlan pins matched room chosen
+  where
+    dayCount e = Map.findWithDefault 0 e days
+    usable e =
+      entryId e /= rollEntry r
+        && entryId e `notElem` rollExclusions r
+        && Map.lookup (EntryRef (entryId e)) marks /= Just Excluded
+        && entryId e `Set.notMember` claimed
+    pins = [e | i <- rollPins r, Just e <- [Map.lookup i (libEntries lib)], usable e]
+    matched =
+      List.sortBy
+        (comparing key)
+        [ e
+        | e <- Map.elems (libEntries lib)
+        , entryKind e `elem` rollKinds r
+        , entryId e `notElem` rollPins r
+        , satisfies (libTags lib) (entryTags e) (rollQuery r)
+        , dayCount (entryId e) >= rollMinDays r
+        , usable e
+        ]
+    key e =
+      ( Down (if rollOrder r == MostDaysFirst then dayCount (entryId e) else 0)
+      , Down (recency (entryDates e))
+      , entryTitle e
+      , entryId e
+      )
+    room = max 0 (rollMax r - length pins)
+    chosen = List.sortBy (comparing key) (pins <> take room matched)
 
 resolveWith :: Int64 -> Library -> Profile -> Target -> Map ItemRef Mark -> RenderOverride -> Maybe Recipient -> ResolvedDocument
 resolveWith position lib profile target marks override recipient =
@@ -196,31 +329,17 @@ resolveWith position lib profile target marks override recipient =
     rollOne claimed re = case Map.lookup (reId re) (libRolls lib) of
       Nothing -> (claimed, (re, []))
       Just r ->
-        let usable e =
-              entryId e /= rollEntry r
-                && entryId e `notElem` rollExclusions r
-                && not (excluded (EntryRef (entryId e)))
-                && entryId e `Set.notMember` claimed
-            pins = [e | i <- rollPins r, Just e <- [Map.lookup i (libEntries lib)], usable e]
-            matched =
-              [ e
-              | e <- Map.elems (libEntries lib)
-              , entryKind e `elem` rollKinds r
-              , entryId e `notElem` rollPins r
-              , admits (rollQuery r) (entryTags e)
-              , dayCount (entryId e) >= rollMinDays r
-              , usable e
-              ]
-            key e =
-              ( Down (if rollOrder r == MostDaysFirst then dayCount (entryId e) else 0)
-              , Down (recency (entryDates e))
-              , entryTitle e
-              , entryId e
-              )
-            chosen = List.sortBy (comparing key) (pins <> take (max 0 (rollMax r - length pins)) (List.sortBy (comparing key) matched))
+        let plan = rollPlan lib marks days claimed r
+            pins = planPins plan
+            matched = planMatched plan
+            room = planRoom plan
+            chosen = planChosen plan
+            -- The entries the roll would list with no limit, less the ones
+            -- it lists (D69).
+            more = moreText (rollOverflow r) (length matched - min room (length matched))
             items = [RollItem (entryId e) (entryTitle e) (rollYears (entryDates e)) (dayCount (entryId e)) | e <- chosen]
             warnings = [PinsExceedRollLimit (rollEntry r) (length pins) (rollMax r) | length pins > rollMax r]
-         in (Set.union claimed (Set.fromList (map entryId chosen)), (re {reRoll = items}, warnings))
+         in (Set.union claimed (Set.fromList (map entryId chosen)), (re {reRoll = items, reRollMore = more}, warnings))
 
     days = daysWorked lib
     dayCount e = Map.findWithDefault 0 e days
@@ -233,7 +352,8 @@ resolveWith position lib profile target marks override recipient =
 
     derive s = case sectionBinding <$> Map.lookup (rsId s) sectionsById of
       Just (BindSkills spaces evidenced) ->
-        s {rsBody = SkillsBody (skillLines (sectionsById Map.! rsId s) spaces evidenced)}
+        let (ls, more) = skillLines (sectionsById Map.! rsId s) spaces evidenced
+         in s {rsBody = SkillsBody ls, rsMore = more}
       Just BindReferences -> s {rsBody = ReferencesBody (references (sectionsById Map.! rsId s))}
       _ -> s
 
@@ -281,9 +401,11 @@ resolveWith position lib profile target marks override recipient =
               ]
           kept = take (sectionMaxEntries section) ranked
           groupOrder = List.nub [tagGroup tag | (tag, _, _) <- kept]
-       in [ SkillLine g [ResolvedSkill (tagId tag) (tagValue tag) ev w | (tag, w, ev) <- kept, tagGroup tag == g]
-          | g <- groupOrder
-          ]
+       in ( [ SkillLine g [ResolvedSkill (tagId tag) (tagValue tag) ev w | (tag, w, ev) <- kept, tagGroup tag == g]
+            | g <- groupOrder
+            ]
+          , moreText (sectionOverflow section) (length ranked - length kept)
+          )
 
     -- People who agreed to be references and whose tags the section query
     -- admits. Most shared entries in this document first, then name, then
@@ -353,9 +475,6 @@ resolveWith position lib profile target marks override recipient =
       SkillsBody ls -> null ls
       ReferencesBody rs -> null rs
 
-    markOf item = Map.lookup item marks
-    excluded item = markOf item == Just Excluded
-    pinned item = markOf item == Just Pinned
 
     admits query tags = satisfies (libTags lib) tags query
 
@@ -363,59 +482,25 @@ resolveWith position lib profile target marks override recipient =
     resolveSection section = case sectionBinding section of
       BindEntries kinds ->
         let
-          -- Step 2 for entries: bound kind, not excluded, entry tags
-          -- satisfy the query.
-          candidates =
-            [ e
-            | e <- Map.elems (libEntries lib)
-            , entryKind e `elem` kinds
-            , not (excluded (EntryRef (entryId e)))
-            , admits (sectionQuery section) (entryTags e)
-            ]
-          ranked =
-            List.sortBy
-              (comparing entryKey)
-              [ Ranked (e, bullets) (entryScore e bullets) (pinned (EntryRef (entryId e)))
-              | e <- candidates
-              , let bullets = eligibleBullets section e
-              ]
-          entryKey r =
-            let (e, _) = rankedItem r
-             in ( Down (rankedPinned r)
-                , Down (rankedScore r)
-                , Down (maybe 0 id (entryPriority e))
-                , Down (recency (entryDates e))
-                , entryId e
-                )
+          ranked = rankEntries lib target marks section kinds
           (kept, overflow) = trim (sectionMaxEntries section) ranked
           built = map (buildEntry section) kept
           warnings =
             [PinsExceedEntryLimit (sectionId section) n (sectionMaxEntries section) | Just n <- [overflow]]
               <> concatMap snd built
          in
-          (ResolvedSection (sectionId section) (sectionHeading section) (EntriesBody (map fst built)), warnings)
-      BindSkills {} -> (ResolvedSection (sectionId section) (sectionHeading section) (SkillsBody []), [])
-      BindReferences -> (ResolvedSection (sectionId section) (sectionHeading section) (ReferencesBody []), [])
+          ( ResolvedSection
+              (sectionId section)
+              (sectionHeading section)
+              (EntriesBody (map fst built))
+              (moreText (sectionOverflow section) (length ranked - length kept))
+          , warnings
+          )
+      BindSkills {} -> (ResolvedSection (sectionId section) (sectionHeading section) (SkillsBody []) Nothing, [])
+      BindReferences -> (ResolvedSection (sectionId section) (sectionHeading section) (ReferencesBody []) Nothing, [])
       BindParagraphs ->
         let
-          candidates =
-            [ p
-            | p <- Map.elems (libParagraphs lib)
-            , not (excluded (ParagraphRef (paragraphId p)))
-            , admits (sectionQuery section) (paragraphTags p)
-            ]
-          ranked =
-            List.sortBy
-              (comparing paragraphKey)
-              [ Ranked p (scoreTags target (paragraphTags p)) (pinned (ParagraphRef (paragraphId p)))
-              | p <- candidates
-              ]
-          paragraphKey r =
-            ( Down (rankedPinned r)
-            , Down (rankedScore r)
-            , Down (maybe 0 id (paragraphPriority (rankedItem r)))
-            , paragraphId (rankedItem r)
-            )
+          ranked = rankParagraphs lib target marks section
           (kept, overflow) = trim (sectionMaxEntries section) ranked
           body =
             [ ResolvedParagraph (paragraphId p) text (rankedScore r) (rankedPinned r)
@@ -425,45 +510,13 @@ resolveWith position lib profile target marks override recipient =
             ]
           warnings = [PinsExceedEntryLimit (sectionId section) n (sectionMaxEntries section) | Just n <- [overflow]]
          in
-          (ResolvedSection (sectionId section) (sectionHeading section) (ParagraphsBody body), warnings)
-
-    -- Step 2 for bullets: not excluded, and either untagged or admitted by
-    -- the section query on the bullet's tags together with its entry's.
-    -- The result keeps the entry's own bullet order, paired with position.
-    eligibleBullets :: Section -> Entry -> [(Int, Bullet)]
-    eligibleBullets section e =
-      [ (position', b)
-      | (position', bulletRef) <- zip [0 ..] (entryBullets e)
-      , Just b <- [Map.lookup bulletRef (libBullets lib)]
-      , not (excluded (BulletRef (bulletId b)))
-      , null (bulletTags b) || admits (sectionQuery section) (List.nub (bulletTags b <> entryTags e))
-      ]
-
-    -- Step 3 for entries: the entry's own tag score plus the best eligible
-    -- bullet score when that is positive.
-    entryScore :: Entry -> [(Int, Bullet)] -> Int
-    entryScore e bullets =
-      scoreTags target (entryTags e)
-        + List.foldl' max 0 (map (scoreTags target . bulletTags . snd) bullets)
+          (ResolvedSection (sectionId section) (sectionHeading section) (ParagraphsBody body) Nothing, warnings)
 
     buildEntry :: Section -> Ranked (Entry, [(Int, Bullet)]) -> (ResolvedEntry, [ResolveWarning])
     buildEntry section r =
       let
         (e, bullets) = rankedItem r
-        ranked =
-          List.sortBy
-            (comparing bulletKey)
-            [ Ranked (position', b) (scoreTags target (bulletTags b)) (bulletPinned b || pinned (BulletRef (bulletId b)))
-            | (position', b) <- bullets
-            ]
-        bulletKey br =
-          let (position', b) = rankedItem br
-           in ( Down (rankedPinned br)
-              , Down (rankedScore br)
-              , Down (maybe 0 id (bulletPriority b))
-              , position'
-              , bulletId b
-              )
+        ranked = rankBullets target marks bullets
         (kept, overflow) = trim (sectionMaxBullets section) ranked
         description = case selectText lib target (entryDescription e) of
           Just text | not (T.null (T.strip (resolvedText text))) -> Just text
@@ -488,6 +541,7 @@ resolveWith position lib profile target marks override recipient =
                 , Just text <- [selectText lib target (bulletText b)]
                 ]
             , reRoll = []
+            , reRollMore = Nothing
             , reScore = rankedScore r
             , rePinned = rankedPinned r
             }

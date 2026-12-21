@@ -41,6 +41,15 @@ emptyPlace =
   , placeSource: Nothing
   }
 
+-- Where the place boxes get their places: nowhere, the gazetteer on the
+-- backend's own machine, or a server the configuration names.
+data PlaceSearchKind = SearchOff | SearchLocal | SearchRemote
+
+derive instance Eq PlaceSearchKind
+
+instance ReadForeign PlaceSearchKind where
+  readImpl = readEnum "PlaceSearch" [ Tuple "SearchOff" SearchOff, Tuple "SearchLocal" SearchLocal, Tuple "SearchRemote" SearchRemote ]
+
 -- How much of the user's own address a document prints.
 data HomeDetail = HomeHidden | HomeCity | HomeFull
 

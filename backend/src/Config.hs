@@ -48,8 +48,13 @@ data Config = Config
   , configPandoc :: FilePath
   -- ^ CV_PANDOC_BIN. Makes the docx, odt and rtf exports.
   , configGeocoder :: Maybe Text
-  -- ^ CV_GEOCODER_URL. A Photon server for the place search, with no
-  -- trailing slash. The value "off" switches the search off.
+  -- ^ CV_GEOCODER_URL. Unset by default. When set, the place search asks
+  -- this Photon server over HTTP in place of the local gazetteer. No
+  -- trailing slash.
+  , configGazetteerDir :: Maybe FilePath
+  -- ^ CV_GAZETTEER_DIR. A directory holding cities.tsv, countries.tsv and
+  -- regions.tsv. The place search answers from it with no request to
+  -- anywhere.
   }
 
 loadConfig :: IO Config
@@ -72,7 +77,8 @@ loadConfig = do
     <*> lookupEnv "CV_WORK_CALENDAR_URL_FILE"
     <*> lookupEnv "CV_FONT_DIR"
     <*> text "CV_PANDOC_BIN" "pandoc"
-    <*> (geocoder . T.pack <$> text "CV_GEOCODER_URL" "https://photon.komoot.io")
+    <*> (geocoder . T.pack <$> text "CV_GEOCODER_URL" "")
+    <*> lookupEnv "CV_GAZETTEER_DIR"
   where
     geocoder value
       | T.toLower (T.strip value) `elem` ["off", "none", ""] = Nothing

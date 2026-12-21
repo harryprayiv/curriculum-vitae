@@ -1,5 +1,6 @@
 module Store
   ( Store
+  , Choice
   , Notice(..)
   , newStore
   , ask
@@ -19,9 +20,11 @@ import Effect.Aff (Aff, launchAff_)
 import Effect.Class (liftEffect)
 import FRP.Poll (Poll)
 import Types.Api (LibraryView)
+import Types.Compose (RenderOverride, emptyOverride)
+import Types.Core (Id, ProfileT, TargetT)
 import Types.Events (Command)
 import Types.RemoteData (RemoteData(..))
-import Utils.Hot (newHot)
+import Utils.Hot (Hot, newHot)
 
 data Notice
   = Quiet
@@ -47,12 +50,25 @@ type Store =
   , send :: Array Command -> Effect Unit -> Effect Unit
   , notice :: Poll Notice
   , say :: Notice -> Effect Unit
+  , choice :: Hot Choice
+  }
+
+-- The document being worked on: the Profile and Target chosen in the
+-- composer, and the sections reordered or switched off there. It lives
+-- here so that the composer and the Why page speak about the same
+-- document, and so the choice is still there after visiting another page.
+-- Nothing means no Profile or no Target is chosen yet.
+type Choice =
+  { profile :: Maybe (Id ProfileT)
+  , target :: Maybe (Id TargetT)
+  , override :: RenderOverride
   }
 
 newStore :: Effect Store
 newStore = do
   library <- newHot Loading
   notice <- newHot Quiet
+  choice <- newHot ({ profile: Nothing, target: Nothing, override: emptyOverride } :: Choice)
   let
     refresh = launchAff_ do
       result <- Api.library
@@ -75,6 +91,7 @@ newStore = do
     , send
     , notice: notice.poll
     , say: notice.push
+    , choice
     }
 
 -- Run a request that is not a library command and report a failure in the

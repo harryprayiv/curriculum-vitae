@@ -244,6 +244,7 @@ decide templates lib = \case
           , check (distinct (rollKinds r)) "A roll lists an entry kind twice."
           , check (rollMax r >= 1) "A roll must allow at least one entry."
           , check (rollMinDays r >= 0) "The minimum number of days cannot be negative."
+          , overflowChecks (rollOverflow r)
           , check (all (`Map.member` libTags lib) (queryTags (rollQuery r))) "A roll query names a tag that does not exist."
           , check (all (`Map.member` libEntries lib) listed) "A roll pins or excludes an entry that does not exist."
           , check (rollEntry r `notElem` listed) "A roll cannot pin or exclude its own entry."
@@ -313,6 +314,13 @@ decide templates lib = \case
       , check (distinct (add <> remove)) "A tag is listed twice, or both added and removed."
       , check (all (`Map.member` libTags lib) (add <> remove)) "A tag does not exist."
       ]
+  PlacesSet {eventEntries = entries, eventPlace = place} ->
+    concat
+      [ check (not (null entries)) "Choose at least one entry."
+      , check (distinct entries) "An entry is listed twice."
+      , check (all (`Map.member` libEntries lib) entries) "An entry does not exist."
+      , map Refusal (placeProblems "The" place)
+      ]
   where
     itemExists = \case
       EntryRef i -> Map.member i (libEntries lib)
@@ -372,11 +380,18 @@ decide templates lib = \case
     monthCheck ym =
       check (maybe True (\m -> m >= 1 && m <= 12) (ymMonth ym) && ymYear ym >= 1900 && ymYear ym <= 2200) "A date needs a plausible year and, when it has a month, a month from 1 to 12."
 
+    overflowChecks = \case
+      Nothing -> []
+      Just (Overflow wording) ->
+        check (filled wording) "The words after the count of left-out items cannot be empty. Use \"more\", or switch the count off."
+          <> check (T.length wording <= 40) "The words after the count of left-out items are limited to 40 characters."
+
     sectionChecks document s =
       concat
         [ check (filled (sectionHeading s)) "A section needs a heading."
         , check (sectionMaxEntries s >= 1) "A section must allow at least one entry."
         , check (sectionMaxBullets s >= 0) "The bullet limit cannot be negative."
+        , overflowChecks (sectionOverflow s)
         , check (all (`Map.member` libTags lib) (queryTags (sectionQuery s))) "A section query names a tag that does not exist."
         , case (sectionBinding s, document) of
             (BindEntries kinds, Resume) ->

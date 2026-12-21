@@ -34,6 +34,7 @@ data AppEnv = AppEnv
   , envHttp :: Manager
   , envSources :: SourceSecrets
   , envPlaces :: GeocodeCache
+  , envPlaceSource :: PlaceSource
   , envLog :: Log
   }
 
@@ -58,7 +59,7 @@ runApp env =
     . runGenUUIDIO
     . runClockIO
     . runSourceFetchIO (envHttp env) (envSources env)
-    . runGeocodePhoton (envHttp env) (configGeocoder (envConfig env)) (envPlaces env)
+    . runGeocode (envHttp env) (envPlaceSource env) (envPlaces env)
     . runOfficePandoc (configPandoc (envConfig env))
     . runPdfTypst (envTypst env)
     . runImportStoreIO (envPool env)

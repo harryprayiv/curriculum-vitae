@@ -49,9 +49,12 @@ data LetterHead = LetterHead
   }
   deriving stock (Eq, Show)
 
+-- osMore is the section's line about the items it had no room for,
+-- "and 12 more", when it has one.
 data OutlineSection = OutlineSection
   { osHeading :: Text
   , osBlocks :: [Block]
+  , osMore :: Maybe Text
   }
   deriving stock (Eq, Show)
 
@@ -106,7 +109,7 @@ outline document =
             }
       _ -> Nothing
 
-    section s = OutlineSection (rsHeading s) (blocks (rsBody s))
+    section s = OutlineSection (rsHeading s) (blocks (rsBody s)) (rsMore s)
 
     blocks = \case
       EntriesBody entries -> map entry entries
@@ -126,7 +129,9 @@ outline document =
         , blockUrl = reUrl e
         , blockText = resolvedText <$> reDescription e
         , blockBullets = map (resolvedText . rbText) (reBullets e)
-        , blockRoll = if null (reRoll e) then Nothing else Just (rollLine (reRoll e))
+        , blockRoll = case (reRoll e, reRollMore e) of
+            ([], Nothing) -> Nothing
+            (items, more) -> Just (rollLine items more)
         }
 
     reference r =
@@ -144,9 +149,10 @@ outline document =
         }
 
 -- A roll as one line: "Patriots Day (2016), Ted 2 (2015)". An undated
--- entry is its title alone.
-rollLine :: [RollItem] -> Text
-rollLine = T.intercalate ", " . map item
+-- entry is its title alone. What the roll says about the entries it left
+-- out comes last: "Patriots Day (2016), Ted 2 (2015), and 109 more".
+rollLine :: [RollItem] -> Maybe Text -> Text
+rollLine items more = T.intercalate ", " (map item items <> maybe [] pure more)
   where
     item i
       | T.null (riYears i) = riTitle i

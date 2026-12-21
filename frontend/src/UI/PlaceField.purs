@@ -26,7 +26,7 @@ import Effect.Class (liftEffect)
 import Effect.Ref as Ref
 import Effect.Timer (clearTimeout, setTimeout)
 import FRP.Poll (Poll)
-import Types.Place (Place, emptyPlace)
+import Types.Place (Place, PlaceSearchKind(..), emptyPlace)
 import Types.RemoteData (RemoteData(..))
 import UI.Field (labelled, smallButton, textField)
 import UI.Shell as Shell
@@ -35,7 +35,7 @@ import Utils.Hot (Slot, newHot, part)
 -- The place search of one place box.
 --
 --   results  what the search last answered, as a Poll: NotAsked while
---            fewer than three characters are typed, Loading while a
+--            fewer than two characters are typed, Loading while a
 --            request is out, then the places or the reason there are none
 --   typed    tell the search what the box now holds
 --   reset    forget the results, after a place is chosen or cleared
@@ -49,7 +49,7 @@ type PlaceSearch =
   , reset :: Effect Unit
   }
 
--- Typing sends one request after the user has paused for a third of a
+-- Typing sends one request after the user has paused for a fifth of a
 -- second, so a word typed quickly is one lookup, not one per letter. An
 -- answer that arrives after a newer request went out is dropped.
 newPlaceSearch :: Effect PlaceSearch
@@ -66,11 +66,11 @@ newPlaceSearch = do
       results.push NotAsked
 
     typed text
-      | length (trim text) < 3 = reset
+      | length (trim text) < 2 = reset
       | otherwise = do
           cancel
           results.push Loading
-          id <- setTimeout 350 do
+          id <- setTimeout 200 do
             ticket <- Ref.modify (_ + 1) latest
             launchAff_ do
               answer <- Api.places (trim text)
@@ -107,14 +107,23 @@ tidyPlace = case _ of
 -- hand" skips the search, which is also the only way when the search is
 -- switched off or cannot be reached.
 --
--- searchable is whether the backend has a geocoder configured.
-placeField :: Boolean -> String -> PlaceSearch -> Slot (Maybe Place) -> Nut
-placeField searchable label search slot =
+-- kind is where the backend gets places from. The local gazetteer knows
+-- cities, towns and villages; a street and a postcode are typed in the
+-- boxes under "Street, postcode and the rest".
+placeField :: PlaceSearchKind -> String -> PlaceSearch -> Slot (Maybe Place) -> Nut
+placeField kind label search slot =
   D.div [ DA.klass_ "place" ]
     case slot.value of
       Nothing -> searching
       Just place -> chosen place
   where
+  searchable = kind /= SearchOff
+
+  -- Who to thank for the places, and where the typing went.
+  credit = case kind of
+    SearchRemote -> "Looked up on the configured Photon server. Place data: OpenStreetMap contributors."
+    _ -> "Looked up on this machine. Place data: GeoNames, CC BY 4.0."
+
   pick :: Place -> Effect Unit
   pick place = search.reset *> slot.loud (const (Just place))
 
@@ -124,7 +133,7 @@ placeField searchable label search slot =
             [ DA.xtype_ "text"
             , DA.klass_ "wide"
             , DA.autocomplete_ "off"
-            , DA.placeholder_ (if searchable then "Search for a city, venue or address" else "Place search is off")
+            , DA.placeholder_ (if searchable then "Search for a city: boston ma" else "Place search is off")
             , DL.valueOn_ DL.input (if searchable then search.typed else const (pure unit))
             ]
             []
@@ -145,7 +154,7 @@ placeField searchable label search slot =
                       , D.span [ DA.klass_ "muted" ] [ text_ (fromMaybe "" place.placePostcode) ]
                       ]
                 )
-                  <> [ D.div [ DA.klass_ "place-credit" ] [ text_ "Place data: OpenStreetMap contributors, through Photon." ] ]
+                  <> [ D.div [ DA.klass_ "place-credit" ] [ text_ credit ] ]
             )
     ]
 
@@ -175,7 +184,7 @@ placeField searchable label search slot =
                   , box "Country code (two letters)" _.placeCountryCode (\v p -> p { placeCountryCode = v })
                   ]
               , Shell.muted
-                  ( if isJust place.placeSource then "Found through the place search. Coordinates are kept with it."
+                  ( if isJust place.placeSource then "Found through the place search. Its coordinates are kept with it."
                     else "Entered by hand."
                   )
               ]

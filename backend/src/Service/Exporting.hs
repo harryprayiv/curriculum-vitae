@@ -1,5 +1,6 @@
 module Service.Exporting (
   export,
+  exportRow,
   renderExport,
 ) where
 
@@ -38,13 +39,22 @@ export snapshot format = do
   row <- getSnapshotRow snapshot
   case row of
     Nothing -> pure (Left (NotFound "The snapshot does not exist."))
-    Just found -> do
-      let document = snapshotRowDocument found
-          name = fileStem (outline document) <> "." <> formatExtension format
-      bytes <- case format of
-        ExportPdf -> maybe (Left (NotFound "The snapshot has no PDF.")) Right <$> getSnapshotPdf snapshot
-        _ -> renderExport format document
-      pure (Download name <$> bytes)
+    Just found -> exportRow found format
+
+-- The same, for a snapshot already in hand. The share listener uses this
+-- once a token has been checked.
+exportRow ::
+  (SnapshotStore :> es, Office :> es) =>
+  SnapshotRow ->
+  ExportFormat ->
+  Eff es (Either ServiceError Download)
+exportRow found format = do
+  let document = snapshotRowDocument found
+      name = fileStem (outline document) <> "." <> formatExtension format
+  bytes <- case format of
+    ExportPdf -> maybe (Left (NotFound "The snapshot has no PDF.")) Right <$> getSnapshotPdf (snapshotRowId found)
+    _ -> renderExport format document
+  pure (Download name <$> bytes)
 
 -- Every format except PDF, from a resolved document. The text formats are
 -- pure functions of the document. The office formats are the HTML export

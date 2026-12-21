@@ -75,6 +75,7 @@
           block(above: 0.8em, below: 0.8em, text(size: small, reference(r, small)))
         }
       }
+      more-line(s, small)
     }
   }),
   // The right column.
@@ -98,15 +99,16 @@
             if e.reBullets.len() > 0 {
               list(..e.reBullets.map(b => b.rbText.resolvedText))
             }
-            if e.reRoll.len() > 0 {
+            if has-roll(e) {
               parbreak()
-              text(size: small, fill: quiet, roll-line(e.reRoll))
+              text(size: small, fill: quiet, roll-line(e))
             }
           })
         }
       } else {
         plain-body(s, small)
       }
+      more-line(s, small)
     }
   },
 )

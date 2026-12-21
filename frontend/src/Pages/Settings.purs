@@ -20,7 +20,7 @@ import Types.Events (Command(..))
 import UI.Field (button, checkField, intField, selectField, smallButton, textField)
 import UI.PlaceField (PlaceSearch, newPlaceSearch, placeField, tidyPlace)
 import UI.Shell as Shell
-import Types.Place (HomeDetail(..), homeDetailLabel, homeDetailName, homeDetails)
+import Types.Place (HomeDetail(..), PlaceSearchKind, homeDetailLabel, homeDetailName, homeDetails)
 import Utils.Hot (Slot, newHot, part, whole)
 
 -- Who the documents are about, and the lint rules.
@@ -48,7 +48,7 @@ page store = do
         , lint.poll <#~> \current -> lintCard (whole lint current) lint.read
         ]
 
-    identityCard :: Boolean -> PlaceSearch -> Slot Identity -> Effect Identity -> Nut
+    identityCard :: PlaceSearchKind -> PlaceSearch -> Slot Identity -> Effect Identity -> Nut
     identityCard searchable places all read =
       let
         contacts = part all _.identityContacts (\c i -> i { identityContacts = c })

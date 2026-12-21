@@ -14,18 +14,25 @@
 --
 -- Version 2 (2026-12-21) added structured places and the place search,
 -- profile styles, five more templates, the export formats and the date
--- pickers. Its decisions are D55 to D68.
+-- pickers. Its decisions are D55 to D68. Version 2.1, the same day, made
+-- the place search local and added overflow counts, the conversion of
+-- location texts, the day and night choice and the share page's Word and
+-- plain text files. Its decisions are D69 to D74. Version 2.2, the same
+-- day, added the Why page: for a chosen document it says, check by check,
+-- why an item is or is not printed in each list, and what each list did
+-- with every item. Its decisions are D75 to D80.
 --
 -- Checker status, measured with allium 3.10.0 on 2026-12-21: the file as
 -- it stood before version 2 gives 87 errors under `allium check`, most of
 -- them requires clauses written as prose and bindings used inside where
 -- filters. The version 2 additions were written to add none, and the
--- count after them is the same 87. The older errors are not yet fixed.
+-- count after them, after version 2.1 and after version 2.2, is the
+-- same 87. The older errors are not yet fixed.
 --
 -- How to read this file
 --   Value types and enumerations come first, then entities, then the rules
 --   that change them, then resolution, then invariants, then the screens as
---   surfaces. The Decisions section at the end (D1 to D68) lists every
+--   surfaces. The Decisions section at the end (D1 to D80) lists every
 --   choice made where the brief was silent. Each took the more restrictive
 --   option unless it says otherwise.
 --
@@ -46,7 +53,11 @@
 --     WorkDay, Attribution, WorkGroup, Suggestion, WorkLogView,
 --     CalendarResult, DayCount, and from version 2: Place, HomeDetail,
 --     Style with Paper, Density, Accent, FontChoice, PlaceDetail and
---     DateStyle, StyleSheet, ExportFormat (as its file extension).
+--     DateStyle, StyleSheet, ExportFormat (as its file extension), and
+--     from version 2.1: Overflow, PlaceSearch, LocationSuggestion, and
+--     from version 2.2: ListRef, StepKey, StepResult, RuleLine, Step,
+--     Trace, ScorePart, ItemWhy, ListSummary, Named, Stage, ListWhy,
+--     WhyItem and WhyList.
 
 ----------------------------------------------------------------------
 -- Value Types
@@ -158,6 +169,23 @@ value Style {
     dates: DateStyle
 }
 
+-- What a list says about the items it had no room for (D69). words are
+-- printed after the count: with "more", a list cut from 112 items to 3
+-- ends "and 109 more". A list with no Overflow says nothing, which is how
+-- every list behaved before version 2.1. words is not blank and is at
+-- most 40 characters.
+value Overflow {
+    words: String
+}
+
+-- One location written as free text, the entries that carry it and have
+-- no place, and the places it could be (D72).
+value LocationSuggestion {
+    text: String
+    entries: List<Entry>
+    places: List<Place>
+}
+
 -- One download of a snapshot (D59). name is the file name the browser
 -- saves it under.
 value Download {
@@ -237,6 +265,8 @@ value ResolvedEntry {
     bullets: List<ResolvedBullet>
     -- The entries the Entry's Roll lists in this document (step 7b).
     roll: List<RollItem>
+    -- "and 109 more": printed after the roll's last entry (D69).
+    roll_more: String?
     score: Integer
     pinned: Boolean
 }
@@ -266,6 +296,8 @@ value ResolvedSection {
     paragraphs: List<ResolvedParagraph>
     skill_lines: List<SkillLine>
     references: List<ResolvedReference>
+    -- "and 12 more": the section's line about the items it left out.
+    more: String?
 }
 
 -- One skill as printed. evidence counts the document's entries that carry
@@ -499,6 +531,9 @@ entity Section {
     -- The most entries, paragraphs, skills or references the section holds.
     max_entries: Integer
     max_bullets: Integer
+    -- What the section says about the items it had no room for (D69).
+    -- Read for entries and skills sections; ignored for the others.
+    overflow: Overflow?
 }
 
 -- Structure only: which sections, in which order, each with a query, and
@@ -719,6 +754,8 @@ entity Roll {
     min_days: Integer
     pins: List<Entry>
     exclusions: List<Entry>
+    -- What the roll says about the entries it had no room for (D69).
+    overflow: Overflow?
 }
 
 -- One day of work, from the work calendar or logged by hand (D46).
@@ -775,14 +812,17 @@ config {
     font_directory: String?
     -- Makes the docx, odt and rtf downloads (D59).
     pandoc_binary: String = "pandoc"
-    -- The Photon server the place search asks, or absent when the search
-    -- is switched off (D60). Set from CV_GEOCODER_URL; the word off
-    -- switches it off.
-    geocoder_url: String? = "https://photon.komoot.io"
+    -- A directory holding the gazetteer's three files (D70). The flake
+    -- builds it from GeoNames data. With it the place search answers on
+    -- this machine.
+    gazetteer_directory: String?
+    -- Absent by default. When set, the place search asks this Photon
+    -- server over HTTP in place of the gazetteer (D70).
+    geocoder_url: String?
     -- How long a place box waits after a keystroke before it asks.
-    place_search_debounce: Duration = 350.milliseconds
+    place_search_debounce: Duration = 200.milliseconds
     -- The shortest text a place search is made for.
-    place_search_min_length: Integer = 3
+    place_search_min_length: Integer = 2
     -- How long the composer waits after a change before asking the backend.
     compose_debounce: Duration = 250.milliseconds
 }
@@ -1215,6 +1255,20 @@ rule ConfigureLint {
 --   in the document descending, then name, then id, the first max_entries
 --   kept. Email and phone only when share_contact.
 --
+-- Step 5b. Count what was left out (version 2.1, D69). A section of
+--   entries with an overflow gets more = "and N words", where N is the
+--   entries that passed step 2 less the entries kept by step 5, when N is
+--   above zero. A skills section counts the skills that qualified in step
+--   7c less the ones kept. A roll with an overflow gets roll_more the
+--   same way in step 7b: N is the entries that were candidates and
+--   matched kinds, query and min_days, less the ones listed; pinned
+--   entries are always listed and are not counted. Excluded entries and
+--   entries printed in full elsewhere are not candidates, so they are
+--   not counted. With no overflow, or N of zero, nothing is said.
+--   Renderers print roll_more after the roll's last entry, joined like
+--   an entry: "A (2016), B (2015), and 109 more". They print a section's
+--   more as a line of its own under the section.
+--
 -- Step 6c. Write places and dates (version 2, D58). With the Profile's
 --   style, or default_style when it has none:
 --   Each entry's location is place_line(style.places, entry.place) when
@@ -1356,34 +1410,150 @@ rule ExportSnapshot {
 -- Place search (version 2)
 ----------------------------------------------------------------------
 --
--- A place box finds a Place from what the user types (D60). The editor
--- sends the text to the backend, the backend asks the geocoder, and the
--- answer comes back as Places to pick from. The geocoder is Photon
--- (github.com/komoot/photon, Apache-2.0), which answers from
--- OpenStreetMap data and is made for search as you type. Any server that
--- serves Photon's /api route works, including one run at home.
+-- A place box finds a Place from what the user types. Since version 2.1
+-- the answer comes from a gazetteer held in the backend's memory, and no
+-- request leaves the machine (D70). The gazetteer is the world's cities,
+-- towns and villages of more than 500 people, about 235,000 of them, from
+-- GeoNames (geonames.org, CC BY 4.0), most populous first. It knows
+-- places, not streets: a street, a postcode and a venue's name are typed
+-- into the place by hand. It has region names for the United States,
+-- Canada and the United Kingdom.
+--
+-- A query is read as a city name followed by optional qualifiers, with
+-- every way of splitting its words tried: "new york ny" is the city "new
+-- york" qualified by "ny". Text is compared folded: lower case, accents
+-- removed, punctuation as spaces. A qualifier fits a city when it is the
+-- start of the city's region code, of a word of its region's name, of its
+-- country code, of a word of its country's name, or of "usa" for the
+-- United States and "uk", "england", "scotland" or "wales" for the
+-- United Kingdom. A city is an exact fit when the name part is its whole
+-- name and every qualifier fits, and a prefix fit when the query has no
+-- qualifiers and is the start of its name.
+--
+-- A Photon server (github.com/komoot/photon) is asked instead only when
+-- config.geocoder_url names one.
 
 rule SearchPlaces {
     when: UserTypesInPlaceBox(text)
-    requires: config.geocoder_url != null
     requires: length(normalised(text)) >= config.place_search_min_length
-    ensures: UserSeesPlaces(geocoder_answer(normalised(text)))
+    ensures: UserSeesPlaces(places_for(text))
     @guidance
-        -- Changes nothing in the library. normalised is lower case with
-        -- single spaces. The place box waits config.place_search_debounce
-        -- after the last keystroke, so a word typed quickly is one
-        -- request, and drops an answer that arrives after a newer request
-        -- went out. The backend remembers each normalised text it has
-        -- asked, up to 512 of them, and asks the geocoder once per text.
-        -- A shorter text is answered with no places and no request. With
-        -- no geocoder configured, or when it cannot be reached, the box
-        -- says so and the place is entered by hand; nothing else in the
-        -- editor depends on the search.
-        -- Reading an answer: a feature that is a city, town or village is
-        -- its own city; the house number is written before the street;
-        -- the country code is written in capitals; a feature with nothing
-        -- to show is dropped. Backend: Adapter.Photon, Effect.Geocode.
-        -- Frontend: UI.PlaceField.
+        -- Changes nothing in the library. places_for is the exact fits,
+        -- then the prefix fits, each most populous first, eight at most.
+        -- The place box waits config.place_search_debounce after the last
+        -- keystroke and drops an answer that arrives after a newer request
+        -- went out. A shorter text is answered with no places. With no
+        -- gazetteer and no server configured the box says the search is
+        -- off and the place is entered by hand; nothing else in the editor
+        -- depends on the search. A found place carries its city, region,
+        -- country, country code, coordinates and "geonames:" with its
+        -- GeoNames id as source.
+        -- Backend: Domain.Gazetteer, Effect.Geocode, and Adapter.Photon
+        -- for a configured server. Frontend: UI.PlaceField.
+}
+
+-- Converting old location texts (version 2.1, D72) -------------------
+
+rule SuggestPlacesForLocations {
+    when: UserOpensLocationConversion()
+    ensures: UserSeesSuggestions(location_suggestions(Library))
+    @guidance
+        -- Changes nothing. location_suggestions groups every entry that
+        -- has a non-blank location and no place by its location text with
+        -- surrounding spaces removed, the texts carried by the most
+        -- entries first, and gives each text the gazetteer's exact fits,
+        -- six at most. Only the local gazetteer answers this: the
+        -- library's locations are never sent to a server, and with a
+        -- Photon server configured every text has no places. The screen
+        -- starts a text with exactly one place as chosen and leaves every
+        -- other text for the user to choose. Backend:
+        -- Service.ConvertLocations. Frontend: UI.ConvertLocations.
+}
+
+-- Why an item is or is not printed (version 2.2, D75 to D80) -----------
+--
+-- A list is a place in a document where items are chosen: a section of
+-- the profile, or the list of entries printed under one entry (its roll).
+-- An item reaches a list through checks, reported in this order; a list
+-- uses the ones that apply to it:
+--
+--   Switch        the section is not switched off in the composer
+--   Parent        for a roll: the entry it sits under is printed;
+--                 for a bullet: its entry is printed in this section
+--   Self          for a roll: the item is not the entry the roll belongs to
+--   Kind          the entry's kind is one the list takes
+--   ListExcluded  for a roll: the entry is not in the roll's exclusions
+--   Excluded      the item is not excluded for this profile and target
+--   Rule          the item's tags satisfy the list's query; a bullet with
+--                 no tags passes, a tagged bullet is tested on its tags
+--                 together with its entry's
+--   Days          for a roll: the entry has at least the roll's minimum
+--                 of work days
+--   Elsewhere     for a roll: the entry is not printed in full anywhere
+--                 in the document and not listed by an earlier roll
+--   Limit         the item's rank among those that pass is within the
+--                 limit
+--   Text          a text exists for the target's audience, a fallback or
+--                 the default
+--
+-- An entry pinned to a roll is not checked for Kind, Rule or Days and
+-- always passes Limit. Checks after the first failure are reported as
+-- not reached.
+
+rule ListDocumentLists {
+    when: UserOpensWhy(draft)
+    ensures: UserSeesLists(explain_lists(Library, draft))
+    @guidance
+        -- Changes nothing. The lists in reading order: each section of
+        -- the profile in the draft's order, each followed by the rolls of
+        -- the entries it prints; last the rolls whose entry is not
+        -- printed. Each row carries how many items the list prints. A
+        -- skills or references section is named with a note that the
+        -- page does not explain it (D80). Backend: Domain.Explain.
+}
+
+rule ExplainItem {
+    when: UserAsksWhyItem(draft, item)
+    ensures: UserSeesItemWhy(explain_item(Library, draft, item))
+    @guidance
+        -- Changes nothing. One trace for every list that can hold this
+        -- sort of item: every section that binds entries, and every roll
+        -- but its own, for an entry; every section that binds its entry's
+        -- kind for a bullet; every paragraph section for a paragraph.
+        -- A trace holds the checks in order, each passed, failed or not
+        -- reached, with a sentence the backend wrote and, for Rule, the
+        -- query written out one line per part with whether the item
+        -- meets that part. Traces come printed first, then by how many
+        -- checks the item passed. The answer also carries the item's
+        -- tags and what the target's weights give for each.
+        -- Whether a trace says printed is read from resolve(draft), not
+        -- worked out from the checks (D75).
+}
+
+rule ExplainList {
+    when: UserAsksWhyList(draft, list)
+    ensures: UserSeesListWhy(explain_list(Library, draft, list))
+    @guidance
+        -- Changes nothing. The list's settings as sentences, what it
+        -- prints, and one stage per check: how many items reached the
+        -- check, how many passed, and the items it stopped, most recent
+        -- first, 300 at most with the true count beside them. The items
+        -- considered are every entry of the library for a section of
+        -- entries or a roll, and every paragraph for a paragraph section.
+        -- The number that pass the last stage is the number the document
+        -- prints.
+}
+
+rule SetPlaces {
+    when: Applied(PlacesSet(entries, place))
+    requires: place_problems(place) = 0
+    ensures:
+        for e in entries:
+            e.place = place
+    @guidance
+        -- One place for many entries, as one event (D72). There is at
+        -- least one entry, the entries exist and none is listed twice. Each entry's location text is
+        -- left as it is.
 }
 
 rule IssueToken {
@@ -2136,12 +2306,40 @@ surface CoverageScreen {
         coverage(Library)
 }
 
+surface WhyScreen {
+    facing user: User
+
+    exposes:
+        explain_lists(Library, Composer.draft)
+
+    @guidance
+        -- Version 2.2. The document is the one chosen in the composer:
+        -- the same Profile, Target and render override, with no recipient
+        -- (D78). The user finds an item by typing part of its title or
+        -- text, or clicks an item in any list, and sees ExplainItem; the
+        -- user clicks a list and sees ExplainList. Every item named on
+        -- the page asks about that item when clicked, and every list
+        -- named asks about that list.
+        -- Two pictures, drawn with Hylograph (D79). The item picture has
+        -- one row per trace and one column per check: a filled dot
+        -- passed, the marked dot is the check that stopped the item, a
+        -- hollow dot was not reached. The list picture is a flow from
+        -- everything considered, on the left, to what is printed, on the
+        -- right, with a ribbon leaving at each check that stopped
+        -- something; ribbon widths are the square roots of the counts
+        -- and the boxes carry the exact counts.
+        -- The page asks again whenever the draft, the picked item or
+        -- list, or the library's position changes.
+}
+
 surface ShareRoute {
     facing visitor: Visitor
 
     exposes:
         visitor.snapshot.document
         visitor.snapshot.pdf
+        export_bytes(visitor.snapshot, docx)
+        export_bytes(visitor.snapshot, plain_text)
 
     provides:
         VisitorPresentsToken(presented)
@@ -2153,8 +2351,12 @@ surface ShareRoute {
         -- HEAD only. The page has no script and no link to the editor.
         -- Its requests are logged without the path, because the path is
         -- the token.
-        -- Version 2 added nothing here. The export formats and the place
-        -- search are routes of the editor listener only (D59, D60).
+        -- Version 2.1 added the snapshot as a Word file and as plain text
+        -- (D73): two more GET routes keyed by the same token, checked
+        -- exactly as for the page, answering with the same stored
+        -- document. A file that cannot be made is answered like a missing
+        -- one. The other export formats and the place search remain
+        -- routes of the editor listener only.
 }
 
 -- The controls version 2 added to the editor screens.
@@ -2163,6 +2365,7 @@ surface EditorControls {
 
     provides:
         UserTypesInPlaceBox(text)
+        UserOpensLocationConversion()
 
     @guarantee TypedDatesStillWork
         -- A date control is a text box with a calendar beside it (D63).
@@ -2192,8 +2395,21 @@ surface EditorControls {
         -- and on the composer after a publish.
         -- The frame is a navigation column beside the page, grouped as
         -- Documents, Library, Shape and Tools, which becomes a bar across
-        -- the top on a narrow screen. The stylesheet follows the system's
-        -- light or dark setting. The preview stays a light sheet in both.
+        -- the top on a narrow screen. The preview stays a light sheet by
+        -- day and by night.
+        -- UI.Theme (version 2.1, D74): three buttons in the navigation,
+        -- Auto, Day and Night. Auto follows the system's setting. The
+        -- choice is one Poll; choosing puts data-theme on the page's root
+        -- element and saves the choice in the browser's local storage.
+        -- UI.OverflowField: the tick box and words of an Overflow, on a
+        -- section of entries or skills and on a roll.
+        -- UI.ConvertLocations: the review screen of
+        -- SuggestPlacesForLocations, opened from the Entries page.
+        -- UI.WhyChart (version 2.2, D79): the two pictures of WhyScreen,
+        -- each a pure function from a backend answer to a Hylograph tree.
+        -- Store.choice (version 2.2, D78): the composer's Profile, Target
+        -- and render override, held by the Store so the composer and
+        -- WhyScreen read the same one.
 }
 
 ----------------------------------------------------------------------
@@ -2461,7 +2677,9 @@ open question "Should re-import compare bullets? Options under discussion: no (n
 --     The share listener gained no route: a visitor still gets the page
 --     and the PDF and nothing else. Whether visitors should be offered
 --     other formats is left for the user to decide.
--- D60 The place search goes through the backend. The browser never
+-- D60 (Superseded in part by D70: the default is now the local
+--     gazetteer and no request leaves the machine.)
+--     The place search goes through the backend. The browser never
 --     calls the geocoder, so the editor page still loads nothing from
 --     outside and the geocoder sees the server's address, not the
 --     browser. What the user types into a place box does leave the
@@ -2503,3 +2721,83 @@ open question "Should re-import compare bullets? Options under discussion: no (n
 -- D68 The backend is compiled with -Werror=missing-fields. A record built
 --     without a field it now has is a compile error, so a field added to
 --     a stored type cannot be forgotten at a construction site.
+--
+-- Version 2.1 (2026-12-21)
+--
+-- D69 A list that runs out of room can say how many items it left out.
+--     The user asked for it for the credits under a job: with over a
+--     hundred credits, three and "and 109 more" shows the number without
+--     the space. It is an optional value on the roll and on the section,
+--     so every list stored before it says nothing, as it did. The resolver
+--     writes the text, as it writes dates and places (D58), so every
+--     renderer prints the same words. The count is of what the list would
+--     have shown with no limit, so excluded entries and entries printed
+--     in full elsewhere are not in it. Sections of paragraphs and of
+--     references ignore the setting: a cover letter that ends "and 2
+--     more" is wrong, and a reference is a person who agreed to be named.
+-- D70 The place search is local. The user's aim is a program that lives
+--     in its own place, and a request to an outside geocoder for every
+--     place typed went against it. The gazetteer is GeoNames' list of
+--     populated places above 500 people, held in memory. It costs about
+--     170 MB of memory and finds cities, not streets. That was accepted:
+--     a resume prints a city and a region, and the street of a
+--     recipient's address is typed once per letter. A self-hosted Photon
+--     was the alternative and was not made the default because its index
+--     is tens of gigabytes for a country. A Photon server is still usable
+--     when the configuration names one. Nothing else in the program asks
+--     an outside server unless the user starts it: imports from GitHub
+--     and TMDb, and the work calendar's sync. Dates and times come from
+--     the machine's clock and the browser's.
+-- D71 The gazetteer's source is the geonamescache 3.0.2 wheel on PyPI,
+--     fetched by hash at build time, of which only the JSON data is used.
+--     GeoNames' own files change daily and cannot be pinned by hash, so a
+--     build from them would stop reproducing. Region names for Canada and
+--     the United Kingdom are a short table in nix/gazetteer-regions.tsv,
+--     because the source has names for the United States only.
+-- D72 Old location texts become places through a review, never on their
+--     own (D55 stands). Only a city the text names in full is offered,
+--     and a text with more than one match is not chosen for the user.
+--     The change is one PlacesSet event per chosen text, in the manner of
+--     TagsApplied (D49). The text is kept on the entry, so undoing a wrong
+--     choice needs only the place removed.
+-- D73 The share page offers the snapshot as a Word file and as plain
+--     text beside the PDF, because recruiters ask for Word and
+--     application forms want text to paste. The share listener still
+--     serves only what one token's snapshot is; no editor route was
+--     added to it. The other six formats stay in the editor.
+-- D74 Day and night is a choice of three, with Auto first, kept in the
+--     browser and never sent to the backend: it is a property of the
+--     screen in front of the user, not of the library.
+-- D75 An explanation never decides what a document holds. Domain.Explain
+--     calls the resolver for the document and reads from it whether an
+--     item is printed in a list. Ranking uses the resolver's own
+--     functions (rankEntries, rankBullets, rankParagraphs, rollPlan),
+--     which the resolver now calls too. The checks are walked again one
+--     at a time only to name the one that stopped an item. If the checks
+--     and the document ever disagree, the trace ends with a failed
+--     Unexplained step that says so and reports what the document does.
+--     Test.ExplainSpec runs every item of its fixtures through every
+--     list, across list settings and render overrides, and requires that
+--     no Unexplained step appears.
+-- D76 The backend writes every sentence of an explanation, as it writes
+--     dates and places for the renderers. The frontend lays the
+--     sentences out and never derives a reason.
+-- D77 A check that cannot fail for an accepted library is still
+--     reported. Text is the case today: every bullet and paragraph has a
+--     text for the default audience, so Text always passes. It is kept
+--     so the trace stays true if that rule changes.
+-- D78 The Profile, Target and render override chosen in the composer are
+--     held by the frontend's Store, not by the composer page. The Why
+--     page explains that same document, and the choice is still there
+--     after visiting another page; before 2.2 leaving the composer
+--     cleared it. A recipient changes no choice of items, so
+--     explanations use none. The choice is not saved: a reload clears it.
+-- D79 The pictures are drawn with Hylograph (hylograph-selection 0.5.1
+--     for the trees and their interpreter, hylograph-layout 0.3.0 for
+--     the flow layout), pinned as flake inputs at the revisions registry
+--     package set 77.4.0 names. Both are PureScript with small foreign
+--     modules and need no npm package. Their sources give compiler
+--     warnings of their own; the application's modules give none.
+-- D80 Skills and references sections are named in the list of lists but
+--     not explained: they are derived from the entries the document
+--     prints, not chosen item by item.

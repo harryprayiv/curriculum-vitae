@@ -7,13 +7,14 @@ import Data.Either (Either)
 import Data.Maybe (fromMaybe)
 import JSURI (encodeURIComponent)
 import Effect.Aff (Aff)
-import Types.Api (CommandResult, CoverageReport, LibraryView)
+import Types.Api (CommandResult, CoverageReport, LibraryView, LocationSuggestion)
 import Types.Compose (Draft, LintWarning, ResolvedDocument)
 import Types.Core (ApplicationT, CandidateT, Id, SnapshotT, TokenT, unId)
 import Types.Events (Command, EventRecord)
 import Types.Place (Place)
 import Types.Import (Candidate, Decision, ImportRun, SourceSpec)
 import Types.Publish (Application, ApplicationCommand, Attachment, NewApplication, NotesUpdate, ShareToken, Snapshot, SnapshotSummary)
+import Types.Why (ItemWhy, ListSummary, ListWhy, WhyItem, WhyList)
 import Types.Work (CalendarResult, CalendarUpload, WorkLogView)
 
 -- One function per backend route. Paths match the backend's API.EditorRoutes.
@@ -30,6 +31,17 @@ history aggregate = get ("/api/history/" <> aggregate)
 
 resolve :: Draft -> Aff (Either ApiError ResolvedDocument)
 resolve = post "/api/resolve"
+
+-- Why an item is or is not in a document: the lists of the document, one
+-- list seen from its own side, and one item through every list.
+whyLists :: Draft -> Aff (Either ApiError (Array ListSummary))
+whyLists = post "/api/why/lists"
+
+whyList :: WhyList -> Aff (Either ApiError ListWhy)
+whyList = post "/api/why/list"
+
+whyItem :: WhyItem -> Aff (Either ApiError ItemWhy)
+whyItem = post "/api/why/item"
 
 coverage :: Aff (Either ApiError CoverageReport)
 coverage = get "/api/coverage"
@@ -86,6 +98,11 @@ importCalendar = post "/api/workdays/calendar"
 -- geocoder; the browser never does.
 places :: String -> Aff (Either ApiError (Array Place))
 places query = get ("/api/places?q=" <> fromMaybe "" (encodeURIComponent query))
+
+-- The location texts of entries with no place, each with the places the
+-- local gazetteer has for it.
+locationSuggestions :: Aff (Either ApiError (Array LocationSuggestion))
+locationSuggestions = get "/api/places/suggestions"
 
 -- Where a snapshot downloads from in one export format. The format is its
 -- file extension.

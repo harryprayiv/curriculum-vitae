@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name: curriculum-vitae
-version: 2.0.0.0
+version: 2.2.0.0
 synopsis: A single-user resume and CV builder that resolves documents from a tagged library
 license: AGPL-3.0-only
 author: Harry Pray IV
@@ -44,6 +44,8 @@ library
         Domain.Address
         Domain.Coverage
         Domain.Decide
+        Domain.Gazetteer
+        Domain.Explain
         Domain.ImportDiff
         Domain.Library
         Domain.Lint
@@ -76,6 +78,7 @@ library
         Server.ShareServer
         Service.TrackApplications
         Service.RecordWorkDays
+        Service.ConvertLocations
         Service.Error
         Service.Exporting
         Service.RunImports
@@ -92,6 +95,7 @@ library
         Types.Place
         Types.Publish
         Types.Style
+        Types.Why
         Types.Work
     build-depends:
         base >=4.17 && <5
@@ -148,12 +152,15 @@ test-suite curriculum-vitae-tests
     other-modules:
         Fixture
         Test.DecideSpec
+        Test.ExplainSpec
         Test.ExportSpec
+        Test.GazetteerSpec
         Test.ICalSpec
         Test.ImdbPasteFixture
         Test.ImdbPasteSpec
         Test.ImportSpec
         Test.MachineSpec
+        Test.OverflowSpec
         Test.PhotonSpec
         Test.PlaceStyleSpec
         Test.QuerySpec

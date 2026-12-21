@@ -69,6 +69,12 @@ instance WriteForeign Binding where
     BindSkills r -> taggedRecord "BindSkills" r
     BindReferences -> tagged "BindReferences"
 
+-- What a list says about the items it had no room for: the words printed
+-- after the count, as in "and 109 more". A list with no Overflow says
+-- nothing.
+type Overflow = { overflowWords :: String }
+
+-- sectionOverflow applies to sections of entries and of skills.
 type Section =
   { sectionId :: Id SectionT
   , sectionHeading :: String
@@ -76,6 +82,7 @@ type Section =
   , sectionQuery :: Query
   , sectionMaxEntries :: Int
   , sectionMaxBullets :: Int
+  , sectionOverflow :: Maybe Overflow
   }
 
 -- How a roll orders the entries it lists.
@@ -105,6 +112,7 @@ type Roll =
   , rollMinDays :: Int
   , rollPins :: Array (Id EntryT)
   , rollExclusions :: Array (Id EntryT)
+  , rollOverflow :: Maybe Overflow
   }
 
 type Profile =
@@ -249,6 +257,7 @@ type ResolvedEntry =
   , reDescription :: Maybe ResolvedText
   , reBullets :: Array ResolvedBullet
   , reRoll :: Array RollItem
+  , reRollMore :: Maybe String
   , reScore :: Int
   , rePinned :: Boolean
   }
@@ -286,7 +295,8 @@ instance ReadForeign SectionBody where
     "ReferencesBody" -> ReferencesBody <$> contents f
     other -> unknownTag "SectionBody" other
 
-type ResolvedSection = { rsId :: Id SectionT, rsHeading :: String, rsBody :: SectionBody }
+-- rsMore is the section's line about the items it left out: "and 12 more".
+type ResolvedSection = { rsId :: Id SectionT, rsHeading :: String, rsBody :: SectionBody, rsMore :: Maybe String }
 
 data ResolveWarning
   = PinsExceedEntryLimit { warnSection :: Id SectionT, warnPinned :: Int, warnLimit :: Int }

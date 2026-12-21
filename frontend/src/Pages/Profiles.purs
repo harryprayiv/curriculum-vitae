@@ -19,6 +19,7 @@ import Types.Core (DocumentKind(..), Namespace(..), documentKindName, entryKindN
 import Types.Events (Command(..))
 import UI.Field (button, checkField, dangerButton, intField, selectField, smallButton, textField)
 import UI.QueryEditor (describeQuery, queryEditor)
+import UI.OverflowField (overflowField)
 import UI.Shell as Shell
 import UI.StyleEditor (styleEditor)
 import Types.Style (defaultStyle)
@@ -72,6 +73,7 @@ page store = do
                 , sectionQuery: QTrue
                 , sectionMaxEntries: 5
                 , sectionMaxBullets: 4
+                , sectionOverflow: Nothing
                 }
         in
           Shell.card
@@ -155,6 +157,10 @@ page store = do
               , smallButton "Down" (when (i < count - 1) (move 1))
               , smallButton "Remove section" (sections.loud \all -> fromMaybe all (deleteAt i all))
               ]
+          , case section.sectionBinding of
+              BindEntries _ -> overflowField "entries" (part this _.sectionOverflow (\o s -> s { sectionOverflow = o }))
+              BindSkills _ -> overflowField "skills" (part this _.sectionOverflow (\o s -> s { sectionOverflow = o }))
+              _ -> mempty
           , case section.sectionBinding of
               BindEntries kinds ->
                 D.div [ DA.klass_ "kinds" ]

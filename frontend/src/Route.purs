@@ -15,6 +15,7 @@ import FRP.Poll (Poll)
 import Routing.Duplex (RouteDuplex', root)
 import Routing.Duplex.Generic as G
 import Routing.Duplex.Generic.Syntax ((/))
+import UI.Theme (Theme, themeToggle)
 
 data Route
   = Compose
@@ -28,6 +29,7 @@ data Route
   | Import
   | WorkLog
   | People
+  | Why
   | Coverage
   | Settings
 
@@ -47,6 +49,7 @@ route = root $ G.sum
   , "Import": "import" / G.noArgs
   , "WorkLog": "worklog" / G.noArgs
   , "People": "people" / G.noArgs
+  , "Why": "why" / G.noArgs
   , "Coverage": "coverage" / G.noArgs
   , "Settings": "settings" / G.noArgs
   }
@@ -83,16 +86,17 @@ groups =
   , { title: "Tools"
     , links:
         [ { to: Import, href: "#/import", label: "Import" }
+        , { to: Why, href: "#/why", label: "Why" }
         , { to: Coverage, href: "#/coverage", label: "Coverage" }
         , { to: Settings, href: "#/settings", label: "Settings" }
         ]
     }
   ]
 
-nav :: Poll Route -> Nut
-nav current =
+nav :: Theme -> Poll Route -> Nut
+nav theme current =
   D.nav [ DA.klass_ "nav" ]
-    ( [ D.span [ DA.klass_ "brand" ] [ text_ "curriculum-vitae", D.small_ [ text_ "version 2" ] ] ]
+    ( [ D.span [ DA.klass_ "brand" ] [ text_ "curriculum-vitae", D.small_ [ text_ "version 2.2" ] ] ]
         <>
           ( groups <#> \group ->
               D.div [ DA.klass_ "nav-group" ]
@@ -107,4 +111,5 @@ nav current =
                       )
                 )
           )
+        <> [ themeToggle theme ]
     )

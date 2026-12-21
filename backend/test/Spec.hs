@@ -3,11 +3,14 @@ module Main (main) where
 import Test.Hspec
 
 import qualified Test.DecideSpec
+import qualified Test.GazetteerSpec
+import qualified Test.ExplainSpec
 import qualified Test.ExportSpec
 import qualified Test.ICalSpec
 import qualified Test.ImdbPasteSpec
 import qualified Test.ImportSpec
 import qualified Test.MachineSpec
+import qualified Test.OverflowSpec
 import qualified Test.PhotonSpec
 import qualified Test.PlaceStyleSpec
 import qualified Test.QuerySpec
@@ -35,3 +38,6 @@ main = hspec $ do
   describe "Places and styles" Test.PlaceStyleSpec.spec
   describe "Adapter.Photon" Test.PhotonSpec.spec
   describe "Exports" Test.ExportSpec.spec
+  describe "Overflow" Test.OverflowSpec.spec
+  describe "Domain.Explain" Test.ExplainSpec.spec
+  describe "Domain.Gazetteer" Test.GazetteerSpec.spec

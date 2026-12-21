@@ -108,7 +108,24 @@ let
         mkdir -p "$out"
       '';
 
-      dev = import ./dev.nix { inherit pkgs name fonts; psCommand = ps.command { }; };
+      # The place search's data: the world's cities, towns and villages
+      # from GeoNames (geonames.org, CC BY 4.0), as three tab-separated
+      # files the backend reads at start. The source is the geonamescache
+      # 3.0.2 wheel on PyPI, which packages the GeoNames dumps as JSON; it
+      # is fetched once by hash at build time, and only its data files are
+      # used. GeoNames' own download address is not used because the file
+      # there changes daily and cannot be pinned by hash. At run time the
+      # place search reads these files and makes no request to anywhere.
+      geonamesData = pkgs.fetchurl {
+        url = "https://files.pythonhosted.org/packages/48/c2/52f1b29de8839b4b55cd2641dfd722a6a94953d74fa82514e26084a92318/geonamescache-3.0.2-py3-none-any.whl";
+        hash = "sha256-uDDolC8tWMfmh4Lc9N/y/+jEEEo17oge0a1AI87826Q=";
+      };
+
+      gazetteer = pkgs.runCommand "${name}-gazetteer" { nativeBuildInputs = [ pkgs.unzip pkgs.jq ]; } ''
+        bash ${./gazetteer.sh} ${geonamesData} ${./gazetteer-regions.tsv} "$out"
+      '';
+
+      dev = import ./dev.nix { inherit pkgs name fonts gazetteer; psCommand = ps.command { }; };
 
     in
     {
@@ -144,7 +161,7 @@ let
 
       # What the NixOS module needs besides the two packages.
       legacyPackages.${name} = {
-        inherit templates fonts;
+        inherit templates fonts gazetteer;
         typst = pkgs.typst;
         pandoc = pkgs.pandoc;
       };

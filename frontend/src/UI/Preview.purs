@@ -109,31 +109,35 @@ preview templates controls document =
   section s =
     D.section_
       ( [ D.h2_ [ text_ s.rsHeading ] ]
-          <> case s.rsBody of
-            EntriesBody entries -> entries <#> entry
-            ParagraphsBody paragraphs -> paragraphs <#> \p ->
-              D.div ([ DA.klass_ "paragraph" ] <> reachable)
-                [ D.p_ [ text_ p.rpText.resolvedText ]
-                , tools (ParagraphRef p.rpId) p.rpPinned p.rpScore
-                ]
-            SkillsBody skillLines -> skillLines <#> \l ->
-              D.p [ DA.klass_ "skills" ]
-                ( ( case l.slGroup of
-                      Just g -> [ D.strong_ [ text_ (g <> ": ") ] ]
-                      Nothing -> []
-                  )
-                    <> [ text_ (joinWith ", " (_.skName <$> l.slSkills)) ]
-                )
-            ReferencesBody refs -> refs <#> \r ->
-              D.div [ DA.klass_ "entry" ]
-                ( [ D.div [ DA.klass_ "entry-head" ]
-                      [ D.h3_ [ text_ (r.refName <> joinWith "" ((", " <> _) <$> catMaybes [ r.refTitle, r.refOrganisation ])) ] ]
-                  , D.p_ [ text_ r.refRelationship ]
-                  ]
-                    <> (if null r.refWorkedOn then [] else [ D.p [ DA.klass_ "roll" ] [ text_ ("Worked together on " <> joinWith ", " r.refWorkedOn) ] ])
-                    <> (catMaybes [ r.refEmail, r.refPhone ] <#> \c -> D.div [ DA.klass_ "where" ] [ text_ c ])
-                )
+          <> body s
+          -- What the section says about the items it left out.
+          <> maybe [] (\m -> [ D.p [ DA.klass_ "roll more" ] [ text_ m ] ]) s.rsMore
       )
+
+  body s = case s.rsBody of
+    EntriesBody entries -> entries <#> entry
+    ParagraphsBody paragraphs -> paragraphs <#> \p ->
+      D.div ([ DA.klass_ "paragraph" ] <> reachable)
+        [ D.p_ [ text_ p.rpText.resolvedText ]
+        , tools (ParagraphRef p.rpId) p.rpPinned p.rpScore
+        ]
+    SkillsBody skillLines -> skillLines <#> \l ->
+      D.p [ DA.klass_ "skills" ]
+        ( ( case l.slGroup of
+              Just g -> [ D.strong_ [ text_ (g <> ": ") ] ]
+              Nothing -> []
+          )
+            <> [ text_ (joinWith ", " (_.skName <$> l.slSkills)) ]
+        )
+    ReferencesBody refs -> refs <#> \r ->
+      D.div [ DA.klass_ "entry" ]
+        ( [ D.div [ DA.klass_ "entry-head" ]
+              [ D.h3_ [ text_ (r.refName <> joinWith "" ((", " <> _) <$> catMaybes [ r.refTitle, r.refOrganisation ])) ] ]
+          , D.p_ [ text_ r.refRelationship ]
+          ]
+            <> (if null r.refWorkedOn then [] else [ D.p [ DA.klass_ "roll" ] [ text_ ("Worked together on " <> joinWith ", " r.refWorkedOn) ] ])
+            <> (catMaybes [ r.refEmail, r.refPhone ] <#> \c -> D.div [ DA.klass_ "where" ] [ text_ c ])
+        )
 
   entry :: ResolvedEntry -> Nut
   entry e =
@@ -159,7 +163,10 @@ preview templates controls document =
                     )
                 ]
             )
-          <> (if null e.reRoll then [] else [ D.p [ DA.klass_ "roll" ] [ text_ (rollLine e.reRoll) ] ])
+          <>
+            ( if null e.reRoll && e.reRollMore == Nothing then []
+              else [ D.p [ DA.klass_ "roll" ] [ text_ (rollLine e.reRoll e.reRollMore) ] ]
+            )
       )
     where
     isCredit = entryKindName e.reKind == "Credit"

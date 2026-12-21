@@ -28,6 +28,9 @@ import Types.Events (Command(..))
 import Types.RemoteData (RemoteData(..))
 import UI.DatePick (monthPicker)
 import UI.Field (button, checkField, dangerButton, intField, selectField, smallButton, textField)
+import UI.ConvertLocations (convertLocations)
+import UI.OverflowField (overflowField)
+import Types.Place (PlaceSearchKind(..))
 import UI.PlaceField (newPlaceSearch, placeField, tidyPlace)
 import UI.Shell as Shell
 import UI.QueryEditor (queryEditor)
@@ -87,6 +90,7 @@ newRoll entryId =
   , rollMinDays: 0
   , rollPins: []
   , rollExclusions: []
+  , rollOverflow: Nothing
   }
 
 datesOf :: Draft -> Maybe DateRange
@@ -316,6 +320,7 @@ page store = do
                   , intField "At most" (Just r.rollMax) (\n -> roll.quiet (_ { rollMax = fromMaybe 0 n }))
                   , intField "Fewest days worked" (Just r.rollMinDays) (\n -> roll.quiet (_ { rollMinDays = fromMaybe 0 n }))
                   ]
+              , overflowField "entries" (part roll _.rollOverflow (\o x -> x { rollOverflow = o }))
               , listed "Always listed:" r.rollPins (\e -> roll.loud \x -> x { rollPins = filter (_ /= e) x.rollPins })
               , selectField "Always list"
                   ([ { value: "", label: "choose an entry" } ] <> others)
@@ -414,6 +419,17 @@ page store = do
             [ Shell.row
                 ( [ Shell.muted "New:" ] <> (entryKinds <#> \k -> smallButton (entryKindName k) (create library k))
                 )
+            , if library.viewPlaceSearch /= SearchLocal then mempty
+              else
+                let
+                  waiting = length (filter (\e -> e.entryPlace == Nothing && Shell.present e.entryLocation /= "") library.viewEntries)
+                in
+                  if waiting == 0 then mempty
+                  else
+                    Shell.row
+                      [ Shell.muted (show waiting <> " entries have a location as text and no place.")
+                      , smallButton "Convert location texts to places" (convertLocations store close >>= panel.push)
+                      ]
             , selected.poll <#~> \chosen ->
                 if null chosen then text_ ""
                 else

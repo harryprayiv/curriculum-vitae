@@ -32,6 +32,47 @@ let
     info.dependencies = with ps-pkgs; [ css ] ++ [ deku-core hyrule ];
   };
 
+  # Hylograph, for the pictures on the Why page. Built from the flake's
+  # pinned sources so the versions do not depend on what purs-nix's own
+  # package set happens to carry.
+  hylograph-graph = build {
+    name = "hylograph-graph";
+    src.path = inputs.purescript-hylograph-graph;
+    info.dependencies = with ps-pkgs; [
+      arrays either foldable-traversable free graphs integers lists maybe numbers
+      ordered-collections prelude tree-rose tuples
+    ];
+  };
+
+  hylograph-transitions = build {
+    name = "hylograph-transitions";
+    src.path = inputs.purescript-hylograph-transitions;
+    info.dependencies = with ps-pkgs; [
+      arrays control effect either foldable-traversable integers maybe numbers
+      ordered-collections prelude refs strings
+    ];
+  };
+
+  hylograph-selection = build {
+    name = "hylograph-selection";
+    src.path = inputs.purescript-hylograph-selection;
+    info.dependencies = with ps-pkgs; [
+      arrays colors contravariant datetime effect either foldable-traversable free graphs
+      integers lists maybe newtype nullable numbers ordered-collections prelude refs strings
+      transformers tree-rose tuples typelevel-prelude unsafe-coerce web-dom web-events
+      web-html web-pointerevents web-uievents
+    ] ++ [ hylograph-graph hylograph-transitions ];
+  };
+
+  hylograph-layout = build {
+    name = "hylograph-layout";
+    src.path = inputs.purescript-hylograph-layout;
+    info.dependencies = with ps-pkgs; [
+      arrays either foldable-traversable foreign free integers lists maybe numbers
+      ordered-collections prelude strings transformers tree-rose tuples
+    ] ++ [ hylograph-graph ];
+  };
+
 in
 with ps-pkgs; [
   aff
@@ -55,6 +96,7 @@ with ps-pkgs; [
   maybe
   newtype
   now
+  numbers
   ordered-collections
   prelude
   refs
@@ -68,10 +110,16 @@ with ps-pkgs; [
   web-events
   web-file
   web-html
+  web-storage
   yoga-json
 ] ++ [
   hyrule
   deku-core
   deku-dom
   deku-css
+  # purs-nix takes a package built here from this list only
+  hylograph-graph
+  hylograph-transitions
+  hylograph-selection
+  hylograph-layout
 ]

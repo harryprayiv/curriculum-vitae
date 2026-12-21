@@ -103,15 +103,25 @@ in
       description = "The pandoc that makes the docx, odt and rtf downloads.";
     };
 
+    gazetteer = mkOption {
+      type = types.path;
+      default = extras.gazetteer;
+      description = ''
+        Directory holding cities.tsv, countries.tsv and regions.tsv. The
+        place search answers from it with no request to anywhere. Built by
+        this flake from GeoNames data (CC BY 4.0).
+      '';
+    };
+
     geocoderUrl = mkOption {
       type = types.nullOr types.str;
-      default = "https://photon.komoot.io";
+      default = null;
       example = "http://localhost:2322";
       description = ''
-        The Photon server the place search asks, with no trailing slash.
-        The backend makes the requests; what is typed into a place box is
-        sent to this server. null switches the place search off, and
-        places are then typed by hand.
+        null, the default, keeps the place search on this machine. Set to
+        the address of a Photon server, with no trailing slash, to ask
+        that server over HTTP instead; what is typed into a place box is
+        then sent to it.
       '';
     };
 
@@ -235,6 +245,7 @@ in
         CV_STATIC_DIR = toString cfg.frontend;
         CV_FONT_DIR = toString cfg.fonts;
         CV_PANDOC_BIN = "${cfg.pandoc}/bin/pandoc";
+        CV_GAZETTEER_DIR = toString cfg.gazetteer;
         CV_GEOCODER_URL = if cfg.geocoderUrl == null then "off" else cfg.geocoderUrl;
       }
       // lib.optionalAttrs (cfg.githubTokenFile != null) { CV_GITHUB_TOKEN_FILE = toString cfg.githubTokenFile; }

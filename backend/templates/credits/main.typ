@@ -64,9 +64,9 @@
   if e.reBullets.len() > 0 {
     list(..e.reBullets.map(b => b.rbText.resolvedText))
   }
-  if e.reRoll.len() > 0 {
+  if has-roll(e) {
     parbreak()
-    text(size: small, fill: quiet, roll-line(e.reRoll))
+    text(size: small, fill: quiet, roll-line(e))
   }
 })
 
@@ -80,4 +80,5 @@
   } else {
     plain-body(s, small)
   }
+  more-line(s, small)
 }

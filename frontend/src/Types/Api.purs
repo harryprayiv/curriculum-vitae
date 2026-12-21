@@ -2,6 +2,7 @@ module Types.Api where
 
 import Types.Compose (LintSetting, Profile, Roll, Selection, Target, Template)
 import Types.Core
+import Types.Place (Place, PlaceSearchKind)
 import Types.Work (DayCount)
 
 type LinkInfo =
@@ -9,6 +10,15 @@ type LinkInfo =
   , linkInfoAdapter :: String
   , linkInfoSourceId :: String
   , linkInfoSyncedAt :: String
+  }
+
+-- One location written as free text, the entries that carry it and have
+-- no place yet, and the places it could be.
+type LocationSuggestion =
+  { suggestionText :: String
+  , suggestionEntries :: Array (Id EntryT)
+  , suggestionTitles :: Array String
+  , suggestionPlaces :: Array Place
   }
 
 -- The whole current library. The frontend holds exactly what the backend
@@ -31,7 +41,7 @@ type LibraryView =
   , viewRolls :: Array Roll
   , viewPeople :: Array Person
   , viewDayCounts :: Array DayCount
-  , viewPlaceSearch :: Boolean
+  , viewPlaceSearch :: PlaceSearchKind
   }
 
 type CommandResult = { resultPosition :: Int }

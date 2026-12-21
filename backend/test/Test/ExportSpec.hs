@@ -76,13 +76,13 @@ document kind =
           "Profile"
           Resume
           "ats-plain"
-          [ Section (uid 50) "Work" (BindEntries [Employment]) QTrue 9 9
-          , Section (uid 51) "Credits" (BindEntries [Credit]) QTrue 9 9
-          , Section (uid 52) "Skills" (BindSkills [Skill] False) QTrue 9 9
+          [ Section (uid 50) "Work" (BindEntries [Employment]) QTrue 9 9 Nothing
+          , Section (uid 51) "Credits" (BindEntries [Credit]) QTrue 9 9 Nothing
+          , Section (uid 52) "Skills" (BindSkills [Skill] False) QTrue 9 9 Nothing
           ]
           (Just defaultStyle {styleAccent = Navy, stylePaper = A4})
       CoverLetter ->
-        Profile (uid 101) "Letter" CoverLetter "ats-plain" [Section (uid 60) "Letter" BindParagraphs QTrue 9 9] Nothing
+        Profile (uid 101) "Letter" CoverLetter "ats-plain" [Section (uid 60) "Letter" BindParagraphs QTrue 9 9 Nothing] Nothing
 
 resume :: Outline
 resume = outline (document Resume)
@@ -175,8 +175,8 @@ spec = do
       out `has` "Cut &lt;costs&gt; by 50% &amp; saved"
       out `lacks` "<costs>"
     it "has a PDF link on the share page and none in the export" $ do
-      LT.toStrict (sharePage "tok/pdf" resume) `has` "<a href=\"tok/pdf\">Download PDF</a>"
-      out `lacks` "Download PDF"
+      LT.toStrict (sharePage "tok" resume) `has` "Download: <a href=\"tok/pdf\">PDF</a> &middot; <a href=\"tok/docx\">Word</a> &middot; <a href=\"tok/txt\">Plain text</a>"
+      out `lacks` "Download:"
 
   describe "JSON Resume" $ do
     let top = case jsonResume (document Resume) of

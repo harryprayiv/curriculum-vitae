@@ -18,6 +18,7 @@ import Types.Core
 import Types.Id (Id (..))
 import Types.Import (SourceLink (..))
 import Types.Json (RawJson)
+import Types.Place (Place)
 import Types.Work (Attribution, WorkDay (..))
 
 -- Everything that can change the library. A command is a proposed event:
@@ -58,6 +59,9 @@ data DomainEvent
   | TagsGrouped {eventTags :: [Id Tag], eventGroup :: Maybe Text}
   | PersonSaved Person
   | PersonDeleted (Id Person)
+  | -- One place given to many entries at once (D72). The entries' free-text
+    -- locations are left as they are.
+    PlacesSet {eventEntries :: [Id Entry], eventPlace :: Place}
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)
 
@@ -93,6 +97,7 @@ eventMeta = \case
   WorkDaysAttributed {} -> ("workdays.attributed", UUID.nil)
   WorkDayDeleted d -> ("workday.deleted", unId d)
   TagsApplied {} -> ("tags.applied", UUID.nil)
+  PlacesSet {} -> ("places.set", UUID.nil)
   TagsGrouped {} -> ("tags.grouped", UUID.nil)
   PersonSaved p -> ("person.saved", unId (personId p))
   PersonDeleted p -> ("person.deleted", unId p)

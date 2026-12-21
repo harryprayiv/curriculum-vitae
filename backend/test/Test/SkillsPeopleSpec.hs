@@ -59,10 +59,10 @@ entries :: Section
 entries = section 50 [Employment, Credit] QTrue 9 9
 
 skills :: Bool -> Int -> Query -> Section
-skills evidenced limit query = Section (uid 51) "Skills" (BindSkills [Skill, Tool] evidenced) query limit 0
+skills evidenced limit query = Section (uid 51) "Skills" (BindSkills [Skill, Tool] evidenced) query limit 0 Nothing
 
 refs :: Section
-refs = Section (uid 52) "References" BindReferences QTrue 5 0
+refs = Section (uid 52) "References" BindReferences QTrue 5 0 Nothing
 
 bodies :: [(Id Tag, Int)] -> [Section] -> [SectionBody]
 bodies weights sections =
@@ -120,7 +120,7 @@ spec = do
       refused library (ProfileSaved (letter (skills False 9 QTrue))) `shouldBe` True
       refused library (ProfileSaved (letter refs)) `shouldBe` True
     it "refuses a skills section with no namespace" $
-      refused library (ProfileSaved (resumeProfile [Section (uid 51) "Skills" (BindSkills [] False) QTrue 5 0])) `shouldBe` True
+      refused library (ProfileSaved (resumeProfile [Section (uid 51) "Skills" (BindSkills [] False) QTrue 5 0 Nothing])) `shouldBe` True
     it "unlinks a deleted entry from people" $
       fmap personEntries (Map.lookup (uid 70) (libPeople (apply (EntryDeleted (uid 21)) library))) `shouldBe` Just []
     it "counts a person's tag as a use" $

@@ -14,10 +14,10 @@ import Types.Style (StyleSheet (..))
 
 -- The page the share route serves for a snapshot. It is built from the
 -- stored document and nothing else: no script, no link back to the editor,
--- no identifier other than what the document itself contains. The one
--- link is to the PDF of the same snapshot.
+-- no identifier other than what the document itself contains. Its only
+-- links are to the same snapshot as a PDF, a Word file and plain text.
 sharePage :: Text -> Outline -> LT.Text
-sharePage pdfHref = page (Just pdfHref)
+sharePage token = page (Just token)
 
 -- The same page with no link in it, as a file to keep or to convert. It is
 -- also what the office formats are converted from, so it uses headings,
@@ -39,10 +39,20 @@ page pdfHref o =
     , "</header>"
     , letter
     , T.concat (map section (outSections o))
-    , maybe "" (\href -> "<footer><a href=\"" <> escape href <> "\">Download PDF</a></footer>") pdfHref
+    , maybe "" downloads pdfHref
     , "</main></body></html>"
     ]
   where
+    -- The links are relative to the page's own address, /s/<token>.
+    downloads token =
+      "<footer>Download: "
+        <> T.intercalate
+          " &middot; "
+          [ "<a href=\"" <> escape (token <> "/" <> path) <> "\">" <> label <> "</a>"
+          | (path, label) <- [("pdf", "PDF"), ("docx", "Word"), ("txt", "Plain text")]
+          ]
+        <> "</footer>"
+
     letter = case outLetter o of
       Nothing -> ""
       Just l ->
@@ -53,7 +63,12 @@ page pdfHref o =
           ]
 
     section s =
-      "<section><h2>" <> escape (osHeading s) <> "</h2>" <> T.concat (map block (osBlocks s)) <> "</section>"
+      "<section><h2>"
+        <> escape (osHeading s)
+        <> "</h2>"
+        <> T.concat (map block (osBlocks s))
+        <> maybe "" (\t -> "<p class=\"roll\">" <> escape t <> "</p>") (osMore s)
+        <> "</section>"
 
     block b = case b of
       EntryBlock {} ->

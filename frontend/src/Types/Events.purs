@@ -4,6 +4,7 @@ import Data.Maybe (Maybe)
 import Foreign (Foreign)
 import Types.Compose (LintSetting, Mark, Profile, Roll, Target)
 import Types.Core
+import Types.Place (Place)
 import Types.Work (Attribution, WorkDay)
 import Types.Wire (taggedRecord, taggedWith)
 import Yoga.JSON (class WriteForeign)
@@ -41,6 +42,7 @@ data Command
   | WorkDaysAttributed { eventDays :: Array (Id WorkDayT), eventAttribution :: Attribution }
   | WorkDayDeleted (Id WorkDayT)
   | TagsApplied { eventItems :: Array ItemRef, eventAdd :: Array (Id TagT), eventRemove :: Array (Id TagT) }
+  | PlacesSet { eventEntries :: Array (Id EntryT), eventPlace :: Place }
   | TagsGrouped { eventTags :: Array (Id TagT), eventGroup :: Maybe String }
   | PersonSaved Person
   | PersonDeleted (Id PersonT)
@@ -73,6 +75,7 @@ instance WriteForeign Command where
     WorkDaysAttributed r -> taggedRecord "WorkDaysAttributed" r
     WorkDayDeleted d -> taggedWith "WorkDayDeleted" d
     TagsApplied r -> taggedRecord "TagsApplied" r
+    PlacesSet r -> taggedRecord "PlacesSet" r
     TagsGrouped r -> taggedRecord "TagsGrouped" r
     PersonSaved p -> taggedWith "PersonSaved" p
     PersonDeleted p -> taggedWith "PersonDeleted" p

@@ -31,7 +31,7 @@ markdown o =
         , "Re: " <> escape (letterRe l)
         ]
 
-    section s = ("## " <> escape (osHeading s)) : concatMap block (osBlocks s)
+    section s = ("## " <> escape (osHeading s)) : concatMap block (osBlocks s) <> maybe [] (pure . escape) (osMore s)
 
     block b = case b of
       EntryBlock {} ->

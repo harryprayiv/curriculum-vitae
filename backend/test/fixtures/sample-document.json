@@ -1,6 +1,6 @@
 {
   "rdAddress": [
-    "Boston, MA"
+    "Milton, MA"
   ],
   "rdIdentity": {
     "identityContacts": [
@@ -17,13 +17,25 @@
         "contactValue": "github.com/morganvale"
       }
     ],
-    "identityHome": null,
+    "identityHome": "HomeCity",
     "identityName": "Morgan Vale",
-    "identityPlace": null
+    "identityPlace": {
+      "placeCity": "Milton",
+      "placeCountry": "United States",
+      "placeCountryCode": "US",
+      "placeLabel": "Milton Public Library, 476 Canton Avenue, Milton, Massachusetts, United States",
+      "placeLat": 42.25,
+      "placeLon": -71.08,
+      "placeName": "Milton Public Library",
+      "placePostcode": "02186",
+      "placeRegion": "Massachusetts",
+      "placeSource": "osm:W1",
+      "placeStreet": "476 Canton Avenue"
+    }
   },
   "rdKind": "Resume",
   "rdLint": [],
-  "rdPosition": 47,
+  "rdPosition": 90,
   "rdProfile": "a3184b12-ba24-4f18-bace-689ab121a34d",
   "rdRecipient": null,
   "rdRecipientAddress": [],
@@ -33,15 +45,6 @@
         "contents": [
           {
             "reBullets": [
-              {
-                "rbId": "844ce45d-2c89-40cf-8d0f-7de605dadee0",
-                "rbPinned": true,
-                "rbScore": 0,
-                "rbText": {
-                  "resolvedRegister": "170553d1-9e77-4541-b3d5-0567f1a8989c",
-                  "resolvedText": "Cut <costs> by 50% & saved $1_000 #1 *really* \\ ~ ^ | `x` \"quoted\" #let x = 1; $ x^2 $ [link](http://x) @ref"
-                }
-              },
               {
                 "rbId": "d43d287b-ba34-4253-a921-d192a0129c47",
                 "rbPinned": false,
@@ -91,6 +94,7 @@
             "reOrganisation": "IATSE Local 481",
             "rePinned": false,
             "reRoll": [],
+            "reRollMore": null,
             "reScore": 5,
             "reTitle": "Lighting Console Programmer",
             "reUrl": null
@@ -140,7 +144,21 @@
             "reLocation": "Boston, MA",
             "reOrganisation": "IATSE Local 481",
             "rePinned": false,
-            "reRoll": [],
+            "reRoll": [
+              {
+                "riDays": 0,
+                "riEntry": "9e4a3a03-32db-4319-a63a-389b88b3f611",
+                "riTitle": "Signal Hill",
+                "riYears": "2022"
+              },
+              {
+                "riDays": 0,
+                "riEntry": "0239b893-147e-44f1-9dc9-25ccc25d9ea6",
+                "riTitle": "Low Tide",
+                "riYears": "2021"
+              }
+            ],
+            "reRollMore": "and 1 more",
             "reScore": 3,
             "reTitle": "Rigging Electrician",
             "reUrl": null
@@ -149,7 +167,8 @@
         "tag": "EntriesBody"
       },
       "rsHeading": "Experience",
-      "rsId": "7d0e75da-50ff-47d4-8478-42e66ac55342"
+      "rsId": "7d0e75da-50ff-47d4-8478-42e66ac55342",
+      "rsMore": null
     },
     {
       "rsBody": {
@@ -178,6 +197,7 @@
             "reOrganisation": "Northlight Pictures",
             "rePinned": false,
             "reRoll": [],
+            "reRollMore": null,
             "reScore": 5,
             "reTitle": "Harbor Lights",
             "reUrl": null
@@ -206,99 +226,17 @@
             "reOrganisation": "Quarry Road Films",
             "rePinned": false,
             "reRoll": [],
+            "reRollMore": null,
             "reScore": 5,
             "reTitle": "The Long Winter",
-            "reUrl": null
-          },
-          {
-            "reBullets": [],
-            "reDateText": "2022",
-            "reDates": {
-              "rangeEnd": {
-                "contents": {
-                  "ymMonth": null,
-                  "ymYear": 2022
-                },
-                "tag": "Until"
-              },
-              "rangeStart": {
-                "ymMonth": null,
-                "ymYear": 2022
-              },
-              "tag": "Dated"
-            },
-            "reDescription": null,
-            "reId": "9e4a3a03-32db-4319-a63a-389b88b3f611",
-            "reKind": "Credit",
-            "reLocation": "Boston, MA",
-            "reOrganisation": "Meridian TV",
-            "rePinned": false,
-            "reRoll": [],
-            "reScore": 5,
-            "reTitle": "Signal Hill",
-            "reUrl": null
-          },
-          {
-            "reBullets": [],
-            "reDateText": "2021",
-            "reDates": {
-              "rangeEnd": {
-                "contents": {
-                  "ymMonth": null,
-                  "ymYear": 2021
-                },
-                "tag": "Until"
-              },
-              "rangeStart": {
-                "ymMonth": null,
-                "ymYear": 2021
-              },
-              "tag": "Dated"
-            },
-            "reDescription": null,
-            "reId": "0239b893-147e-44f1-9dc9-25ccc25d9ea6",
-            "reKind": "Credit",
-            "reLocation": "Boston, MA",
-            "reOrganisation": "Northlight Pictures",
-            "rePinned": false,
-            "reRoll": [],
-            "reScore": 5,
-            "reTitle": "Low Tide",
-            "reUrl": null
-          },
-          {
-            "reBullets": [],
-            "reDateText": "2019",
-            "reDates": {
-              "rangeEnd": {
-                "contents": {
-                  "ymMonth": null,
-                  "ymYear": 2019
-                },
-                "tag": "Until"
-              },
-              "rangeStart": {
-                "ymMonth": null,
-                "ymYear": 2019
-              },
-              "tag": "Dated"
-            },
-            "reDescription": null,
-            "reId": "9728dda2-5e1e-42c5-90b0-fb87ca078813",
-            "reKind": "Credit",
-            "reLocation": "Boston, MA",
-            "reOrganisation": "Kestrel Studios",
-            "rePinned": false,
-            "reRoll": [],
-            "reScore": 5,
-            "reTitle": "Paper Crowns",
             "reUrl": null
           }
         ],
         "tag": "EntriesBody"
       },
       "rsHeading": "Selected credits",
-      "rsId": "5195dfbf-7436-4a7d-81b3-2f3f6babf871"
+      "rsId": "5195dfbf-7436-4a7d-81b3-2f3f6babf871",
+      "rsMore": "and 3 more credits"
     },
     {
       "rsBody": {
@@ -345,6 +283,7 @@
             "reOrganisation": null,
             "rePinned": false,
             "reRoll": [],
+            "reRollMore": null,
             "reScore": 0,
             "reTitle": "nixtune",
             "reUrl": null
@@ -353,7 +292,8 @@
         "tag": "EntriesBody"
       },
       "rsHeading": "Projects",
-      "rsId": "ffa35a8a-0e1a-49ce-83a1-9d7ac4958a18"
+      "rsId": "ffa35a8a-0e1a-49ce-83a1-9d7ac4958a18",
+      "rsMore": null
     },
     {
       "rsBody": {
@@ -378,10 +318,11 @@
             "reDescription": null,
             "reId": "d86fdc8b-6dd4-4a45-8dfc-22605532ace1",
             "reKind": "Education",
-            "reLocation": "Boston, MA",
+            "reLocation": "Newport",
             "reOrganisation": "fxphd",
             "rePinned": false,
             "reRoll": [],
+            "reRollMore": null,
             "reScore": 3,
             "reTitle": "Digital Cinematography and Colour Theory",
             "reUrl": null
@@ -390,7 +331,8 @@
         "tag": "EntriesBody"
       },
       "rsHeading": "Education",
-      "rsId": "46905f48-4d96-40d7-a28e-637882073583"
+      "rsId": "46905f48-4d96-40d7-a28e-637882073583",
+      "rsMore": null
     },
     {
       "rsBody": {
@@ -399,7 +341,7 @@
             "slGroup": "Lighting control",
             "slSkills": [
               {
-                "skEvidence": 6,
+                "skEvidence": 5,
                 "skName": "grandMA3",
                 "skTag": "c284febe-8f3e-4938-8483-81d927c21c30",
                 "skWeight": 2
@@ -426,29 +368,6 @@
                 "skName": "Nix",
                 "skTag": "b11b73c4-dffe-49be-8d10-cebbc65452ab",
                 "skWeight": 0
-              },
-              {
-                "skEvidence": 1,
-                "skName": "PureScript",
-                "skTag": "208a75d5-5063-4e6e-85bb-7b0620948ba1",
-                "skWeight": 0
-              }
-            ]
-          },
-          {
-            "slGroup": "Set lighting",
-            "slSkills": [
-              {
-                "skEvidence": 1,
-                "skName": "power distribution",
-                "skTag": "ba467aa5-7bb8-4900-8aad-91ac7a9d7195",
-                "skWeight": 0
-              },
-              {
-                "skEvidence": 1,
-                "skName": "rigging",
-                "skTag": "fd7e9d67-769a-430f-851b-ac04b2605d3d",
-                "skWeight": 0
               }
             ]
           }
@@ -456,7 +375,8 @@
         "tag": "SkillsBody"
       },
       "rsHeading": "Skills",
-      "rsId": "b9a4dcf1-ef46-4c71-a95a-6f40ff1d8f5e"
+      "rsId": "b9a4dcf1-ef46-4c71-a95a-6f40ff1d8f5e",
+      "rsMore": "and 3 more"
     },
     {
       "rsBody": {
@@ -477,7 +397,8 @@
         "tag": "ReferencesBody"
       },
       "rsHeading": "References",
-      "rsId": "67686042-d0f7-4bb4-9fb1-5ba125e2ad56"
+      "rsId": "67686042-d0f7-4bb4-9fb1-5ba125e2ad56",
+      "rsMore": null
     }
   ],
   "rdStyle": {

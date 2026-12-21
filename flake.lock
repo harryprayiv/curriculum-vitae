@@ -829,6 +829,74 @@
         "type": "github"
       }
     },
+    "purescript-hylograph-graph": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1775380579,
+        "narHash": "sha256-7W2KibBCXAeUv8BoLDWAuhgfocQmo1PJ1w4xDpE4aPM=",
+        "owner": "afcondon",
+        "repo": "purescript-hylograph-graph",
+        "rev": "4b359acca62491ada8eaff013f676997b5ecd608",
+        "type": "github"
+      },
+      "original": {
+        "owner": "afcondon",
+        "repo": "purescript-hylograph-graph",
+        "rev": "4b359acca62491ada8eaff013f676997b5ecd608",
+        "type": "github"
+      }
+    },
+    "purescript-hylograph-layout": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1775385644,
+        "narHash": "sha256-LeMq+YzqMDRF+eK5wMEbJSpkC5F5wn9Cvkjg8z3h7Zw=",
+        "owner": "afcondon",
+        "repo": "purescript-hylograph-layout",
+        "rev": "d86ead14c603448dbf219110c7ee51bf08c4fa66",
+        "type": "github"
+      },
+      "original": {
+        "owner": "afcondon",
+        "repo": "purescript-hylograph-layout",
+        "rev": "d86ead14c603448dbf219110c7ee51bf08c4fa66",
+        "type": "github"
+      }
+    },
+    "purescript-hylograph-selection": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1775384443,
+        "narHash": "sha256-60rXIuOtcnQ2BEMKchOibJnOLtS53AkaSyjddClyuI0=",
+        "owner": "afcondon",
+        "repo": "purescript-hylograph-selection",
+        "rev": "5836539e39dd59d5b8c9f1297abeeda0db1186ce",
+        "type": "github"
+      },
+      "original": {
+        "owner": "afcondon",
+        "repo": "purescript-hylograph-selection",
+        "rev": "5836539e39dd59d5b8c9f1297abeeda0db1186ce",
+        "type": "github"
+      }
+    },
+    "purescript-hylograph-transitions": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1770226731,
+        "narHash": "sha256-rLFccWADRi1Aexs5ATAeCrjM3XGhC9f/CLqfi5zROg4=",
+        "owner": "afcondon",
+        "repo": "purescript-hylograph-transitions",
+        "rev": "1fa36e3eb5edab352913b5c7abae2713134405cf",
+        "type": "github"
+      },
+      "original": {
+        "owner": "afcondon",
+        "repo": "purescript-hylograph-transitions",
+        "rev": "1fa36e3eb5edab352913b5c7abae2713134405cf",
+        "type": "github"
+      }
+    },
     "purescript-hyrule": {
       "flake": false,
       "locked": {
@@ -900,6 +968,10 @@
         ],
         "purescript-deku": "purescript-deku",
         "purescript-deku-css": "purescript-deku-css",
+        "purescript-hylograph-graph": "purescript-hylograph-graph",
+        "purescript-hylograph-layout": "purescript-hylograph-layout",
+        "purescript-hylograph-selection": "purescript-hylograph-selection",
+        "purescript-hylograph-transitions": "purescript-hylograph-transitions",
         "purescript-hyrule": "purescript-hyrule",
         "purs-nix": "purs-nix"
       }

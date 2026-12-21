@@ -62,7 +62,11 @@ latex o =
         , ""
         ]
 
-    section s = ("\\section*{" <> escape (osHeading s) <> "}") : concatMap block (osBlocks s) <> [""]
+    section s =
+      ("\\section*{" <> escape (osHeading s) <> "}")
+        : concatMap block (osBlocks s)
+          <> ["{\\small " <> escape t <> "}\\par" | Just t <- [osMore s]]
+          <> [""]
 
     block b = case b of
       EntryBlock {} ->

@@ -218,6 +218,9 @@ apply event lib = case event of
           ParagraphRef i -> l {libParagraphs = Map.adjust (\p -> p {paragraphTags = retag (paragraphTags p)}) i (libParagraphs l)}
      in List.foldl' one lib items
 
+  PlacesSet {eventEntries = entries, eventPlace = place} ->
+    lib {libEntries = List.foldl' (\m e -> Map.adjust (\entry -> entry {entryPlace = Just place}) e m) (libEntries lib) entries}
+
 dropMarks :: [ItemRef] -> Library -> Library
 dropMarks gone lib =
   lib

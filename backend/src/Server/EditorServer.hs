@@ -5,7 +5,6 @@ module Server.EditorServer (
 import Control.Monad.IO.Class (liftIO)
 import qualified Data.ByteString.Lazy as LBS
 import qualified Data.Map.Strict as Map
-import Data.Maybe (isJust)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import Effectful (Eff)
@@ -18,23 +17,26 @@ import API.OpenApi (editorOpenApi)
 import API.MediaTypes (FileBytes (..), PdfBytes (..))
 import Config (Config (..))
 import Domain.Coverage (coverage)
+import Domain.Explain (explainItem, explainList, explainLists)
 import Domain.Decide (refusalText)
 import Domain.Library
 import Domain.Lint (lintLibrary)
 import Domain.Resolve (resolve)
 import Effect.ApplicationStore (listApplications)
-import Effect.Geocode (searchPlaces)
+import Effect.Geocode (PlaceSource (..), searchPlaces)
 import Effect.LibraryStore
 import Effect.Pdf (TypstConfig (..))
 import Effect.SnapshotStore (getSnapshotPdf)
 import Infrastructure.SSE (sseStream)
 import Server.Env
+import Service.ConvertLocations (locationSuggestions)
 import qualified Service.Exporting as Export
 import qualified Service.TrackApplications as Applications
 import Service.Error
 import qualified Service.RunImports as Imports
 import qualified Service.Publishing as Publish
 import qualified Service.RecordWorkDays as WorkLog
+import Types.Why (WhyItem (..), WhyList (..))
 import Types.Work (CalendarUpload (..))
 import Types.Api
 import Types.Compose
@@ -74,6 +76,9 @@ jsonServer env =
     :<|> commands
     :<|> (\aggregate -> ok (history aggregate))
     :<|> resolveDraft
+    :<|> (\draft -> explained (\lib -> explainLists lib draft))
+    :<|> (\ask -> explained (\lib -> explainList lib (whyListDraft ask) (whyListAbout ask)))
+    :<|> (\ask -> explained (\lib -> explainItem lib (whyItemDraft ask) (whyItemAbout ask)))
     :<|> ok (coverage . snd <$> readLibrary)
     :<|> ok (lintLibrary . snd <$> readLibrary)
     :<|> (\draft -> run env (Publish.publish secret draft))
@@ -95,6 +100,7 @@ jsonServer env =
     :<|> (\upload -> run env (WorkLog.importCalendar (calendarText upload)))
     :<|> run env WorkLog.syncCalendar
     :<|> (\query -> run env (either (Left . Upstream) Right <$> searchPlaces query))
+    :<|> run env (Right <$> locationSuggestions)
   where
     secret = envSecret env
 
@@ -128,7 +134,10 @@ jsonServer env =
           , viewRolls = Map.elems (libRolls lib)
           , viewPeople = Map.elems (libPeople lib)
           , viewDayCounts = dayCounts lib
-          , viewPlaceSearch = isJust (configGeocoder (envConfig env))
+          , viewPlaceSearch = case envPlaceSource env of
+              NoPlaces -> SearchOff
+              LocalPlaces _ -> SearchLocal
+              PhotonPlaces _ -> SearchRemote
           }
 
     commands events = run env $ do
@@ -136,6 +145,11 @@ jsonServer env =
       pure $ case outcome of
         Left refusals -> Left (Refused (map refusalText refusals))
         Right position -> Right (CommandResult position)
+
+    explained :: (Library -> Either T.Text a) -> Handler a
+    explained answer = run env $ do
+      (_, lib) <- readLibrary
+      pure (either (Left . NotFound) Right (answer lib))
 
     resolveDraft draft = run env $ do
       (position, lib) <- readLibrary

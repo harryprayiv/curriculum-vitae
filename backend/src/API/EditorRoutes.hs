@@ -20,6 +20,7 @@ import Types.Id (Id)
 import Types.Import
 import Types.Place (Place)
 import Types.Publish
+import Types.Why
 import Types.Work
 
 -- Every JSON route of the editor. The OpenAPI document is generated from
@@ -29,6 +30,9 @@ type EditorJson =
     :<|> "commands" :> ReqBody '[JSON] [DomainEvent] :> Post '[JSON] CommandResult
     :<|> "history" :> Capture "aggregate" UUID :> Get '[JSON] [EventRecord]
     :<|> "resolve" :> ReqBody '[JSON] Draft :> Post '[JSON] ResolvedDocument
+    :<|> "why" :> "lists" :> ReqBody '[JSON] Draft :> Post '[JSON] [ListSummary]
+    :<|> "why" :> "list" :> ReqBody '[JSON] WhyList :> Post '[JSON] ListWhy
+    :<|> "why" :> "item" :> ReqBody '[JSON] WhyItem :> Post '[JSON] ItemWhy
     :<|> "coverage" :> Get '[JSON] CoverageReport
     :<|> "lint" :> Get '[JSON] [LintWarning]
     :<|> "snapshots" :> ReqBody '[JSON] Draft :> Post '[JSON] Snapshot
@@ -50,6 +54,7 @@ type EditorJson =
     :<|> "workdays" :> "calendar" :> ReqBody '[JSON] CalendarUpload :> Post '[JSON] CalendarResult
     :<|> "workdays" :> "calendar" :> "sync" :> Post '[JSON] CalendarResult
     :<|> "places" :> QueryParam' '[Required, Strict] "q" Text :> Get '[JSON] [Place]
+    :<|> "places" :> "suggestions" :> Get '[JSON] [LocationSuggestion]
 
 -- The editor listener: the JSON routes, the live event stream, the OpenAPI
 -- document, and the frontend's static files for everything else.

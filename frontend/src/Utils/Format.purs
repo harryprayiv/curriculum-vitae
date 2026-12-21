@@ -17,7 +17,7 @@ import Data.Date (Date, exactDate)
 import Data.Date as Date
 import Data.Enum (fromEnum, toEnum)
 import Data.Int as Int
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Data.String (Pattern(..), joinWith, split)
 import Data.String as String
 import Types.Compose (RollItem)
@@ -106,5 +106,9 @@ joinWith' = joinWith
 -- A roll as one line, the same wording as the share page and the Typst
 -- templates: "Patriots Day (2016), Ted 2 (2015)". An undated entry is its
 -- title alone.
-rollLine :: Array RollItem -> String
-rollLine items = joinWith ", " (items <#> \i -> if i.riYears == "" then i.riTitle else i.riTitle <> " (" <> i.riYears <> ")")
+rollLine :: Array RollItem -> Maybe String -> String
+rollLine items more =
+  joinWith ", "
+    ( (items <#> \i -> if i.riYears == "" then i.riTitle else i.riTitle <> " (" <> i.riYears <> ")")
+        <> maybe [] pure more
+    )
