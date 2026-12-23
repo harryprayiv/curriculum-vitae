@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name: curriculum-vitae
-version: 2.2.0.0
+version: 2.3.0.0
 synopsis: A single-user resume and CV builder that resolves documents from a tagged library
 license: AGPL-3.0-only
 author: Harry Pray IV
@@ -72,6 +72,7 @@ library
         Render.Latex
         Render.Markdown
         Render.Outline
+        Render.Pages
         Render.PlainText
         Server.EditorServer
         Server.Env
@@ -161,6 +162,7 @@ test-suite curriculum-vitae-tests
         Test.ImportSpec
         Test.MachineSpec
         Test.OverflowSpec
+        Test.PagesSpec
         Test.PhotonSpec
         Test.PlaceStyleSpec
         Test.QuerySpec

@@ -91,6 +91,7 @@ newRoll entryId =
   , rollPins: []
   , rollExclusions: []
   , rollOverflow: Nothing
+  , rollHideYears: Nothing
   }
 
 datesOf :: Draft -> Maybe DateRange
@@ -321,6 +322,8 @@ page store = do
                   , intField "Fewest days worked" (Just r.rollMinDays) (\n -> roll.quiet (_ { rollMinDays = fromMaybe 0 n }))
                   ]
               , overflowField "entries" (part roll _.rollOverflow (\o x -> x { rollOverflow = o }))
+              , checkField "Leave the years out, and list titles only" (r.rollHideYears == Just true)
+                  (\on -> roll.quiet (_ { rollHideYears = if on then Just true else Nothing }))
               , listed "Always listed:" r.rollPins (\e -> roll.loud \x -> x { rollPins = filter (_ /= e) x.rollPins })
               , selectField "Always list"
                   ([ { value: "", label: "choose an entry" } ] <> others)

@@ -1,5 +1,6 @@
 module Types.Why
   ( ListRef(..)
+  , Subject(..)
   , StepKey(..)
   , stepKeys
   , stepKeyName
@@ -22,7 +23,7 @@ import Prelude
 import Data.Maybe (Maybe)
 import Data.Tuple (Tuple(..))
 import Types.Compose (Draft)
-import Types.Core (EntryT, Id, ItemRef, SectionT)
+import Types.Core (EntryT, Id, ItemRef, PersonT, SectionT, TagT)
 import Types.Wire (contents, readEnum, tagOf, taggedWith, unknownTag)
 import Yoga.JSON (class ReadForeign, class WriteForeign, writeImpl)
 
@@ -47,14 +48,39 @@ instance WriteForeign ListRef where
     SectionList i -> taggedWith "SectionList" i
     RollList i -> taggedWith "RollList" i
 
+-- What a question is about: an item, a skill (a tag) or a reference (a
+-- person).
+data Subject
+  = SubjectItem ItemRef
+  | SubjectTag (Id TagT)
+  | SubjectPerson (Id PersonT)
+
+derive instance Eq Subject
+
+instance ReadForeign Subject where
+  readImpl f = tagOf f >>= case _ of
+    "SubjectItem" -> SubjectItem <$> contents f
+    "SubjectTag" -> SubjectTag <$> contents f
+    "SubjectPerson" -> SubjectPerson <$> contents f
+    other -> unknownTag "Subject" other
+
+instance WriteForeign Subject where
+  writeImpl = case _ of
+    SubjectItem i -> taggedWith "SubjectItem" i
+    SubjectTag i -> taggedWith "SubjectTag" i
+    SubjectPerson i -> taggedWith "SubjectPerson" i
+
 data StepKey
   = StepSwitch
   | StepParent
   | StepSelf
   | StepKind
+  | StepAgreed
   | StepListExcluded
   | StepExcluded
   | StepRule
+  | StepWeight
+  | StepEvidence
   | StepDays
   | StepElsewhere
   | StepLimit
@@ -67,7 +93,7 @@ derive instance Ord StepKey
 -- In the order the checks are reported.
 stepKeys :: Array StepKey
 stepKeys =
-  [ StepSwitch, StepParent, StepSelf, StepKind, StepListExcluded, StepExcluded, StepRule, StepDays, StepElsewhere, StepLimit, StepText, StepUnexplained ]
+  [ StepSwitch, StepParent, StepSelf, StepKind, StepAgreed, StepListExcluded, StepExcluded, StepRule, StepWeight, StepEvidence, StepDays, StepElsewhere, StepLimit, StepText, StepUnexplained ]
 
 stepKeyName :: StepKey -> String
 stepKeyName = case _ of
@@ -75,6 +101,9 @@ stepKeyName = case _ of
   StepParent -> "StepParent"
   StepSelf -> "StepSelf"
   StepKind -> "StepKind"
+  StepAgreed -> "StepAgreed"
+  StepWeight -> "StepWeight"
+  StepEvidence -> "StepEvidence"
   StepListExcluded -> "StepListExcluded"
   StepExcluded -> "StepExcluded"
   StepRule -> "StepRule"
@@ -119,12 +148,14 @@ type Trace =
 type ScorePart = { scoreLabel :: String, scorePoints :: Int }
 
 type ItemWhy =
-  { whyItem :: ItemRef
+  { whyItem :: Subject
   , whyTitle :: String
   , whyShown :: Boolean
   , whyTags :: Array String
   , whyScore :: Array ScorePart
   , whyTraces :: Array Trace
+  , whyEvidenceTitle :: String
+  , whyEvidence :: Array Named
   }
 
 type ListSummary =
@@ -134,7 +165,7 @@ type ListSummary =
   , listNote :: Maybe String
   }
 
-type Named = { namedItem :: ItemRef, namedTitle :: String }
+type Named = { namedItem :: Subject, namedTitle :: String }
 
 type Stage =
   { stageKey :: StepKey
@@ -153,6 +184,6 @@ type ListWhy =
   , listWhyPrinted :: Array Named
   }
 
-type WhyItem = { whyItemDraft :: Draft, whyItemAbout :: ItemRef }
+type WhyItem = { whyItemDraft :: Draft, whyItemAbout :: Subject }
 
 type WhyList = { whyListDraft :: Draft, whyListAbout :: ListRef }

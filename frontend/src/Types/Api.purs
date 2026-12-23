@@ -21,6 +21,9 @@ type LocationSuggestion =
   , suggestionPlaces :: Array Place
   }
 
+-- How many pages a draft makes as a PDF in its template.
+type PageCount = { pageCount :: Int }
+
 -- The whole current library. The frontend holds exactly what the backend
 -- last sent and reads it again after every accepted command.
 type LibraryView =

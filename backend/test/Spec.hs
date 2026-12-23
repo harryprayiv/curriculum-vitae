@@ -11,6 +11,7 @@ import qualified Test.ImdbPasteSpec
 import qualified Test.ImportSpec
 import qualified Test.MachineSpec
 import qualified Test.OverflowSpec
+import qualified Test.PagesSpec
 import qualified Test.PhotonSpec
 import qualified Test.PlaceStyleSpec
 import qualified Test.QuerySpec
@@ -40,4 +41,5 @@ main = hspec $ do
   describe "Exports" Test.ExportSpec.spec
   describe "Overflow" Test.OverflowSpec.spec
   describe "Domain.Explain" Test.ExplainSpec.spec
+  describe "Render.Pages" Test.PagesSpec.spec
   describe "Domain.Gazetteer" Test.GazetteerSpec.spec

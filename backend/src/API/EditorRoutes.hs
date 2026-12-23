@@ -30,6 +30,7 @@ type EditorJson =
     :<|> "commands" :> ReqBody '[JSON] [DomainEvent] :> Post '[JSON] CommandResult
     :<|> "history" :> Capture "aggregate" UUID :> Get '[JSON] [EventRecord]
     :<|> "resolve" :> ReqBody '[JSON] Draft :> Post '[JSON] ResolvedDocument
+    :<|> "pages" :> ReqBody '[JSON] Draft :> Post '[JSON] PageCount
     :<|> "why" :> "lists" :> ReqBody '[JSON] Draft :> Post '[JSON] [ListSummary]
     :<|> "why" :> "list" :> ReqBody '[JSON] WhyList :> Post '[JSON] ListWhy
     :<|> "why" :> "item" :> ReqBody '[JSON] WhyItem :> Post '[JSON] ItemWhy

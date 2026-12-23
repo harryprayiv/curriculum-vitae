@@ -113,6 +113,8 @@ type Roll =
   , rollPins :: Array (Id EntryT)
   , rollExclusions :: Array (Id EntryT)
   , rollOverflow :: Maybe Overflow
+  -- Just true prints the listed entries by title alone, with no years.
+  , rollHideYears :: Maybe Boolean
   }
 
 type Profile =

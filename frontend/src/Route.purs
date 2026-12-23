@@ -96,7 +96,7 @@ groups =
 nav :: Theme -> Poll Route -> Nut
 nav theme current =
   D.nav [ DA.klass_ "nav" ]
-    ( [ D.span [ DA.klass_ "brand" ] [ text_ "curriculum-vitae", D.small_ [ text_ "version 2.2" ] ] ]
+    ( [ D.span [ DA.klass_ "brand" ] [ text_ "curriculum-vitae", D.small_ [ text_ "version 2.3" ] ] ]
         <>
           ( groups <#> \group ->
               D.div [ DA.klass_ "nav-group" ]

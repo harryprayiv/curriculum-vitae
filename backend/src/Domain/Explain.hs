@@ -41,6 +41,7 @@ data Ctx = Ctx
   , cOverride :: RenderOverride
   , cDoc :: ResolvedDocument
   , cDays :: Map (Id Entry) Int
+  , cHeld :: Holdings
   }
 
 context :: Library -> Draft -> Either Text Ctx
@@ -48,6 +49,7 @@ context lib draft = do
   profile <- maybe (Left "The profile does not exist.") Right (Map.lookup (draftProfile draft) (libProfiles lib))
   target <- maybe (Left "The target does not exist.") Right (Map.lookup (draftTarget draft) (libTargets lib))
   let marks = marksFor (profileId profile) (targetId target) lib
+      doc = resolveWith 0 lib profile target marks (draftOverride draft) (draftRecipient draft)
   pure
     Ctx
       { cLib = lib
@@ -55,8 +57,9 @@ context lib draft = do
       , cTarget = target
       , cMarks = marks
       , cOverride = draftOverride draft
-      , cDoc = resolveWith 0 lib profile target marks (draftOverride draft) (draftRecipient draft)
+      , cDoc = doc
       , cDays = daysWorked lib
+      , cHeld = holdings lib (rdSections doc)
       }
 
 -- A list with its ranking worked out once, so that asking about many
@@ -65,7 +68,8 @@ data Prepared
   = PEntries Section [EntryKind] [Ranked (Entry, [(Int, Bullet)])] (Standing (Id Entry))
   | PParagraphs Section (Standing (Id Paragraph))
   | PRoll Roll Entry Bool (Map (Id Entry) Text) RollPlan
-  | POther Section
+  | PSkills Section [Namespace] Bool (Standing (Id Tag))
+  | PReferences Section (Standing (Id Person))
 
 prepare :: Ctx -> ListRef -> Maybe Prepared
 prepare ctx = \case
@@ -78,7 +82,10 @@ prepare ctx = \case
       BindParagraphs ->
         let ranked = rankParagraphs (cLib ctx) (cTarget ctx) (cMarks ctx) section
          in PParagraphs section (standing (sectionMaxEntries section) paragraphId paragraphLabel ranked)
-      _ -> POther section
+      BindSkills spaces evidenced ->
+        PSkills section spaces evidenced (standing (sectionMaxEntries section) tagId tagLabel (rankSkills (cLib ctx) (cTarget ctx) (cHeld ctx) section spaces evidenced))
+      BindReferences ->
+        PReferences section (standing (sectionMaxEntries section) personId personName (rankReferences (cLib ctx) (cHeld ctx) section))
   RollList parent -> do
     roll <- Map.lookup parent (libRolls (cLib ctx))
     entry <- Map.lookup parent (libEntries (cLib ctx))
@@ -113,6 +120,9 @@ stepTitleOf = \case
   StepParent -> "The entry it sits under is printed"
   StepSelf -> "It is not the entry the list belongs to"
   StepKind -> "It is a kind this list takes"
+  StepAgreed -> "The person has agreed to be a reference"
+  StepWeight -> "The target does not weigh it below zero"
+  StepEvidence -> "Something the document prints shows it"
   StepListExcluded -> "It was not removed from this list"
   StepExcluded -> "It is not excluded for this profile and target"
   StepRule -> "Its tags meet the list's rule"
@@ -139,8 +149,88 @@ firstFailure checks = listToMaybe [key | Check key (Fail _) _ <- checks]
 
 -- The checks one item goes through in one list, in order. Nothing when
 -- the list cannot hold that sort of item at all.
-judge :: Ctx -> Prepared -> ItemRef -> Maybe [Check]
-judge ctx prepared item = case (prepared, item) of
+judge :: Ctx -> Prepared -> Subject -> Maybe [Check]
+judge ctx prepared subject = case (prepared, subject) of
+  (PSkills section spaces evidenced placed, SubjectTag i) -> do
+    tag <- Map.lookup i (libTags lib)
+    let weight = scoreTags (cTarget ctx) [i]
+        shown = evidenceFor (cHeld ctx) i
+        names = [entryTitle e | e <- take 3 (mapMaybe (`Map.lookup` libEntries lib) shown)]
+    pure
+      [ switch section
+      , Check
+          StepKind
+          ( if tagNamespace tag `elem` spaces
+              then Pass ("It is a " <> namespaceLabel (tagNamespace tag) <> " tag.")
+              else Fail ("The section lists " <> orList (map namespaceLabel spaces) <> " tags. This is a " <> namespaceLabel (tagNamespace tag) <> " tag.")
+          )
+          []
+      , ruleCheck "tag, taken on its own," (sectionQuery section) [i]
+      , Check
+          StepWeight
+          ( if weight >= 0
+              then Pass ("The target \x201C" <> targetName (cTarget ctx) <> "\x201D gives it " <> T.pack (show weight) <> ".")
+              else Fail ("The target \x201C" <> targetName (cTarget ctx) <> "\x201D gives it " <> T.pack (show weight) <> ". A skill the target weighs below zero is never listed.")
+          )
+          []
+      , Check
+          StepEvidence
+          ( if not evidenced
+              then NotChecked "This section lists a skill whether or not anything printed shows it."
+              else
+                if null shown
+                  then Fail "No entry in this document has this tag, and no printed point has it. This section only lists skills the document shows."
+                  else Pass (count (length shown) "entry" <> " in the document " <> (if length shown == 1 then "shows" else "show") <> " it: " <> T.intercalate ", " names <> (if length shown > 3 then " and others" else "") <> ".")
+          )
+          []
+      , Check StepLimit (limitCheck skillWords (sectionMaxEntries section) placed i) []
+      ]
+  (PReferences section placed, SubjectPerson i) -> do
+    p <- Map.lookup i (libPeople lib)
+    pure
+      [ switch section
+      , Check
+          StepAgreed
+          ( case personReference p of
+              Agreed _ -> Pass ""
+              _ -> Fail "The person is not marked as having agreed to be a reference. Only people who agreed are printed."
+          )
+          []
+      , ruleCheck "person" (sectionQuery section) (personTags p)
+      , Check StepLimit (limitCheck referenceWords (sectionMaxEntries section) placed i) []
+      ]
+  (_, SubjectItem item) -> judgeChosen ctx prepared item
+  _ -> Nothing
+  where
+    lib = cLib ctx
+
+    switch section =
+      Check
+        StepSwitch
+        ( if sectionId section `elem` overrideDisabled (cOverride ctx)
+            then Fail "This section is switched off in the composer for this document."
+            else Pass ""
+        )
+        []
+
+    ruleCheck = ruleCheckWith lib
+
+    skillWords = Wording "section" "The order is the target's weight, then how many entries in the document show the skill, then the name." (\n -> "The target gives this one " <> T.pack (show n) <> ".") (\t n -> "The last one printed is \x201C" <> t <> "\x201D, which the target gives " <> T.pack (show n) <> ".")
+    referenceWords = Wording "section" "The order is how many entries in the document the person worked on with you, then the name." (\n -> "This person shares " <> count n "entry" <> " with the document.") (\t n -> "The last one printed is " <> t <> ", who shares " <> T.pack (show n) <> ".")
+
+-- The tag rule of a list against a set of tags.
+ruleCheckWith :: Library -> Text -> Query -> [Id Tag] -> Check
+ruleCheckWith lib what query tags =
+  let rule = ruleLines (libTags lib) tags query
+      names = [tagLabel t | i <- tags, Just t <- [Map.lookup i (libTags lib)]]
+      has = if null names then "The " <> what <> " has no tags." else "The " <> what <> " has the tags " <> T.intercalate ", " names <> "."
+   in if satisfies (libTags lib) tags query
+        then Check StepRule (Pass (if query == QTrue then "The list has no rule." else has)) rule
+        else Check StepRule (Fail (has <> " The rule is \x201C" <> ruleSentence (libTags lib) query <> "\x201D. The lines marked below are the ones it does not meet.")) rule
+
+-- The checks for an entry, bullet or paragraph.
+judgeChosen :: Ctx -> Prepared -> ItemRef -> Maybe [Check]
+judgeChosen ctx prepared item = case (prepared, item) of
   (PEntries section kinds _ placed, EntryRef i) -> do
     e <- Map.lookup i (libEntries lib)
     pure
@@ -148,7 +238,7 @@ judge ctx prepared item = case (prepared, item) of
       , Check StepKind (kindCheck kinds e) []
       , excludedCheck item
       , ruleCheck "entry" (sectionQuery section) (entryTags e)
-      , Check StepLimit (limitCheck "section" (sectionMaxEntries section) placed i) []
+      , Check StepLimit (limitCheck (chosenWords "section") (sectionMaxEntries section) placed i) []
       ]
   (PEntries section kinds ranked placed, BulletRef i) -> do
     b <- Map.lookup i (libBullets lib)
@@ -173,7 +263,7 @@ judge ctx prepared item = case (prepared, item) of
               , if null (bulletTags b)
                   then Check StepRule (Pass "The point has no tags of its own, so it goes where its entry goes.") []
                   else ruleCheck "point together with its entry" (sectionQuery section) tags
-              , Check StepLimit (limitCheck "entry" (sectionMaxBullets section) placedBullets i) []
+              , Check StepLimit (limitCheck (chosenWords "entry") (sectionMaxBullets section) placedBullets i) []
               , textCheck (bulletText b)
               ]
   (PParagraphs section placed, ParagraphRef i) -> do
@@ -182,7 +272,7 @@ judge ctx prepared item = case (prepared, item) of
       [ switch section
       , excludedCheck item
       , ruleCheck "paragraph" (sectionQuery section) (paragraphTags p)
-      , Check StepLimit (limitCheck "section" (sectionMaxEntries section) placed i) []
+      , Check StepLimit (limitCheck (chosenWords "section") (sectionMaxEntries section) placed i) []
       , textCheck (paragraphText p)
       ]
   (PRoll roll parent printed claimed plan, EntryRef i) -> do
@@ -251,13 +341,7 @@ judge ctx prepared item = case (prepared, item) of
         )
         []
 
-    ruleCheck what query tags =
-      let rule = ruleLines (libTags lib) tags query
-          names = [tagLabel t | i <- tags, Just t <- [Map.lookup i (libTags lib)]]
-          has = if null names then "The " <> what <> " has no tags." else "The " <> what <> " has the tags " <> T.intercalate ", " names <> "."
-       in if satisfies (libTags lib) tags query
-            then Check StepRule (Pass (if query == QTrue then "The list has no rule." else has)) rule
-            else Check StepRule (Fail (has <> " The rule is \x201C" <> ruleSentence (libTags lib) query <> "\x201D. The lines marked below are the ones it does not meet.")) rule
+    ruleCheck = ruleCheckWith lib
 
     textCheck variants =
       Check
@@ -316,12 +400,27 @@ standing limit ident title ranked =
     (kept, _) = trim limit ranked
 
 -- Whether an item fits a section's limit, from the resolver's ranking.
-limitCheck :: (Ord i) => Text -> Int -> Standing i -> i -> Outcome
-limitCheck holder limit placed i =
+data Wording = Wording
+  { wHolder :: Text
+  , wOrder :: Text
+  , wThis :: Int -> Text
+  , wLast :: Text -> Int -> Text
+  }
+
+chosenWords :: Text -> Wording
+chosenWords holder =
+  Wording
+    holder
+    "The order is pinned first, then score for this target, then priority, then position or recency."
+    (\n -> "This one scores " <> T.pack (show n) <> ".")
+    (\t n -> "The last one printed is \x201C" <> t <> "\x201D, which scores " <> T.pack (show n) <> ".")
+
+limitCheck :: (Ord i) => Wording -> Int -> Standing i -> i -> Outcome
+limitCheck wording limit placed i =
   case Map.lookup i (stWhere placed) of
     Nothing -> Fail "It did not reach the ranking."
     Just (k, score) ->
-      let place = "It ranks " <> T.pack (show k) <> " of " <> T.pack (show (stTotal placed)) <> " that pass. The " <> holder <> " prints at most " <> T.pack (show limit) <> "."
+      let place = "It ranks " <> T.pack (show k) <> " of " <> T.pack (show (stTotal placed)) <> " that pass. The " <> wHolder wording <> " prints at most " <> T.pack (show limit) <> "."
        in if i `Set.member` stKept placed
             then Pass place
             else
@@ -330,10 +429,8 @@ limitCheck holder limit placed i =
                   <> ( if stPins placed > limit
                         then " " <> T.pack (show (stPins placed)) <> " items are pinned, which is more than the limit, so only the pinned ones are printed."
                         else
-                          " The order is pinned first, then score for this target, then priority, then position or recency. This one scores " <> T.pack (show score) <> "."
-                            <> case stLast placed of
-                              Nothing -> ""
-                              Just (t, sc) -> " The last one printed is \x201C" <> t <> "\x201D, which scores " <> T.pack (show sc) <> "."
+                          " " <> wOrder wording <> " " <> wThis wording score
+                            <> maybe "" (\(t, sc) -> " " <> wLast wording t sc) (stLast placed)
                      )
 
 -- A tag rule written out one line per part, each marked with whether the
@@ -381,6 +478,12 @@ bulletName b = case bulletText b of
   v : _ -> let t = T.strip (variantText v) in if T.length t > 70 then T.take 69 t <> "\x2026" else t
   [] -> "a point with no text"
 
+subjectTitle :: Library -> Subject -> Text
+subjectTitle lib = \case
+  SubjectItem item -> itemTitle lib item
+  SubjectTag i -> tagName (libTags lib) i
+  SubjectPerson i -> maybe "a deleted person" personName (Map.lookup i (libPeople lib))
+
 itemTitle :: Library -> ItemRef -> Text
 itemTitle lib = \case
   EntryRef i -> maybe "a deleted entry" entryName (Map.lookup i (libEntries lib))
@@ -391,32 +494,35 @@ entryName :: Entry -> Text
 entryName e = entryTitle e <> maybe "" (", " <>) (entryOrganisation e)
 
 -- What the document does, read from the document.
-printedIn :: ResolvedDocument -> ListRef -> [ItemRef]
+printedIn :: ResolvedDocument -> ListRef -> [Subject]
 printedIn doc = \case
   SectionList s ->
     concat
       [ case rsBody section of
-        EntriesBody es -> concatMap (\re -> EntryRef (reId re) : map (BulletRef . rbId) (reBullets re)) es
-        ParagraphsBody ps -> map (ParagraphRef . rpId) ps
-        _ -> []
+        EntriesBody es -> concatMap (\re -> entry (reId re) : map (SubjectItem . BulletRef . rbId) (reBullets re)) es
+        ParagraphsBody ps -> map (SubjectItem . ParagraphRef . rpId) ps
+        SkillsBody ls -> [SubjectTag (skTag sk) | l <- ls, sk <- slSkills l]
+        ReferencesBody rs -> map (SubjectPerson . refPerson) rs
       | section <- rdSections doc
       , rsId section == s
       ]
   RollList parent ->
-    [ EntryRef (riEntry ri)
+    [ entry (riEntry ri)
     | section <- rdSections doc
     , EntriesBody es <- [rsBody section]
     , re <- es
     , reId re == parent
     , ri <- reRoll re
     ]
+  where
+    entry = SubjectItem . EntryRef
 
 listNameOf :: Ctx -> ListRef -> Text
 listNameOf ctx = \case
   SectionList s -> maybe "a deleted section" (\x -> "Section: " <> sectionHeading x) (List.find ((== s) . sectionId) (profileSections (cProfile ctx)))
   RollList parent -> "List under: " <> maybe "a deleted entry" entryName (Map.lookup parent (libEntries (cLib ctx)))
 
-traceFor :: Ctx -> ListRef -> Prepared -> ItemRef -> Maybe Trace
+traceFor :: Ctx -> ListRef -> Prepared -> Subject -> Maybe Trace
 traceFor ctx ref prepared item = do
   checks <- judge ctx prepared item
   let steps = runChecks checks
@@ -447,21 +553,34 @@ allLists ctx =
   map (SectionList . sectionId) (profileSections (cProfile ctx))
     <> map RollList (Map.keys (libRolls (cLib ctx)))
 
-explainItem :: Library -> Draft -> ItemRef -> Either Text ItemWhy
-explainItem lib draft item = do
+explainItem :: Library -> Draft -> Subject -> Either Text ItemWhy
+explainItem lib draft subject = do
   ctx <- context lib draft
-  let traces = mapMaybe (\ref -> prepare ctx ref >>= \p -> traceFor ctx ref p item) (allLists ctx)
+  let traces = mapMaybe (\ref -> prepare ctx ref >>= \p -> traceFor ctx ref p subject) (allLists ctx)
       passed t = length (takeWhile ((/= StepFailed) . stepResult) (traceSteps t))
-      tags = itemTags lib item
+      tags = case subject of
+        SubjectItem item -> itemTags lib item
+        SubjectTag t -> [t]
+        SubjectPerson p -> maybe [] personTags (Map.lookup p (libPeople lib))
       weights = Map.fromList [(weightTag w, weightValue w) | w <- targetWeights (cTarget ctx)]
+      entries ids = [Named (SubjectItem (EntryRef (entryId e))) (entryName e) | i <- ids, Just e <- [Map.lookup i (libEntries lib)]]
+      (evidenceTitle, evidence) = case subject of
+        SubjectTag t -> ("Entries in this document that show it", entries (evidenceFor (cHeld ctx) t))
+        SubjectPerson p ->
+          ( "Entries in this document worked on together"
+          , entries [i | i <- holdOrder (cHeld ctx), i `elem` maybe [] personEntries (Map.lookup p (libPeople lib))]
+          )
+        SubjectItem _ -> ("", [])
   pure
     ItemWhy
-      { whyItem = item
-      , whyTitle = itemTitle lib item
+      { whyItem = subject
+      , whyTitle = subjectTitle lib subject
       , whyShown = any traceShown traces
       , whyTags = [tagName (libTags lib) t | t <- tags]
       , whyScore = [ScorePart (tagName (libTags lib) t) w | t <- tags, Just w <- [Map.lookup t weights], w /= 0]
       , whyTraces = List.sortBy (comparing (\t -> (Down (traceShown t), Down (passed t)))) traces
+      , whyEvidenceTitle = evidenceTitle
+      , whyEvidence = evidence
       }
 
 -- The lists of a document in reading order: each section, then the lists
@@ -481,10 +600,6 @@ explainLists lib draft = do
       sectionRow section =
         let ref = SectionList (sectionId section)
             resolved = Map.lookup (sectionId section) resolvedById
-            derived = case sectionBinding section of
-              BindSkills {} -> True
-              BindReferences -> True
-              _ -> False
             printed = case rsBody <$> resolved of
               Just (EntriesBody es) -> length es
               Just (ParagraphsBody ps) -> length ps
@@ -493,7 +608,6 @@ explainLists lib draft = do
               Nothing -> 0
             note
               | sectionId section `elem` overrideDisabled (cOverride ctx) = Just "Switched off in the composer."
-              | derived = Just "Skills and references are worked out from the entries the document prints. This page does not explain them."
               | printed == 0 = Just "Empty, so the heading is not printed."
               | otherwise = Nothing
          in ListSummary ref (listNameOf ctx ref) printed note : maybe [] rollsOf resolved
@@ -514,9 +628,10 @@ explainList lib draft ref = do
   ctx <- context lib draft
   prepared <- maybe (Left "The list does not exist.") Right (prepare ctx ref)
   let universe = case prepared of
-        PParagraphs {} -> map (ParagraphRef . paragraphId) (Map.elems (libParagraphs lib))
-        POther {} -> []
-        _ -> map (EntryRef . entryId) (List.sortBy (comparing (\e -> (Down (recency (entryDates e)), entryTitle e, entryId e))) (Map.elems (libEntries lib)))
+        PParagraphs {} -> map (SubjectItem . ParagraphRef . paragraphId) (Map.elems (libParagraphs lib))
+        PSkills {} -> map (SubjectTag . tagId) (List.sortOn (T.toLower . tagLabel) (Map.elems (libTags lib)))
+        PReferences {} -> map (SubjectPerson . personId) (List.sortOn personName (Map.elems (libPeople lib)))
+        _ -> map (SubjectItem . EntryRef . entryId) (List.sortBy (comparing (\e -> (Down (recency (entryDates e)), entryTitle e, entryId e))) (Map.elems (libEntries lib)))
       judged = [(item, checks) | item <- universe, Just checks <- [judge ctx prepared item]]
       keys = case judged of
         (_, checks) : _ -> [key | Check key _ _ <- checks]
@@ -527,11 +642,10 @@ explainList lib draft ref = do
         let stopped = stoppedAt key
             n = length stopped
          in (reached - n, Stage key (stepTitleOf key) reached (reached - n) (map named (take stoppedCap stopped)) n)
-      named item = Named item (itemTitle lib item)
+      named item = Named item (subjectTitle lib item)
       own = \case
-        EntryRef _ -> True
-        ParagraphRef _ -> True
-        BulletRef _ -> False
+        SubjectItem (BulletRef _) -> False
+        _ -> True
   pure
     ListWhy
       { listWhyRef = ref
@@ -564,6 +678,19 @@ settings ctx = \case
         NewestFirst -> "Order: most recent first."
     , "An entry already printed elsewhere in the document is not listed again."
     ]
-  POther _ -> ["Skills and references are worked out from the entries the document prints."]
+  PSkills section spaces evidenced _ ->
+    [ "Takes " <> orList (map namespaceLabel spaces) <> " tags."
+    , "Rule, tested on each tag by itself: " <> ruleSentence tags (sectionQuery section) <> "."
+    , "A tag the target weighs below zero is left out."
+    , if evidenced then "Lists only skills that an entry or printed point in the document shows." else "Lists skills whether or not the document shows them."
+    , "Prints at most " <> T.pack (show (sectionMaxEntries section)) <> "."
+    , "Order: the target's weight, then how many entries in the document show the skill, then the name."
+    ]
+  PReferences section _ ->
+    [ "Takes people who have agreed to be a reference."
+    , "Rule, tested on the person's tags: " <> ruleSentence tags (sectionQuery section) <> "."
+    , "Prints at most " <> T.pack (show (sectionMaxEntries section)) <> "."
+    , "Order: how many entries in the document the person worked on with you, then the name."
+    ]
   where
     tags = libTags (cLib ctx)

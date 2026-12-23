@@ -19,8 +19,8 @@ import FRP.Poll (Poll)
 import Store (Choice, Store, ask, loaded)
 import Types.Api (LibraryView)
 import Types.Compose (Draft, emptyOverride)
-import Types.Core (ItemRef(..), entryKindName, unId)
-import Types.Why (ItemWhy, ListRef, ListSummary, ListWhy, Named, Stage, Step, StepResult(..), Trace)
+import Types.Core (ItemRef(..), entryKindName, tagLabel, unId)
+import Types.Why (ItemWhy, ListRef, ListSummary, ListWhy, Named, Stage, Step, StepResult(..), Subject(..), Trace)
 import UI.Field (selectField, smallButton, textField)
 import UI.Shell as Shell
 import UI.WhyChart (chart, funnelChart, gateChart)
@@ -33,9 +33,9 @@ import Utils.Hot (newHot)
 -- and what one list did with every item. The backend answers in finished
 -- sentences. This page draws the answers and lets a click on any item or
 -- list ask the next question. It never works out a reason itself.
-type Picked = { item :: Maybe ItemRef, list :: Maybe ListRef }
+type Picked = { item :: Maybe Subject, list :: Maybe ListRef }
 
-type Found = { ref :: ItemRef, words :: String }
+type Found = { ref :: Subject, words :: String }
 
 page :: Store -> Effect Nut
 page store = do
@@ -93,22 +93,25 @@ page store = do
             (\chosen -> change (_ { target = _.targetId <$> find (\t -> unId t.targetId == chosen) library.viewTargets }))
         ]
 
-    -- Entries, points and paragraphs whose words contain what was typed.
+    -- Entries, points, paragraphs, tags and people whose words contain
+    -- what was typed.
     matches :: LibraryView -> String -> Array Found
     matches library typed =
       let
         wanted = toLower (trim typed)
         has words = contains (Pattern wanted) (toLower words)
         entries = library.viewEntries <#> \e ->
-          { ref: EntryRef e.entryId, words: e.entryTitle <> maybe "" (", " <> _) e.entryOrganisation <> " (" <> toLower (entryKindName e.entryKind) <> ")" }
-        paragraphs = library.viewParagraphs <#> \p -> { ref: ParagraphRef p.paragraphId, words: "Paragraph: " <> p.paragraphLabel }
+          { ref: SubjectItem (EntryRef e.entryId), words: e.entryTitle <> maybe "" (", " <> _) e.entryOrganisation <> " (" <> toLower (entryKindName e.entryKind) <> ")" }
+        paragraphs = library.viewParagraphs <#> \p -> { ref: SubjectItem (ParagraphRef p.paragraphId), words: "Paragraph: " <> p.paragraphLabel }
         points = library.viewBullets <#> \b ->
-          { ref: BulletRef b.bulletId
+          { ref: SubjectItem (BulletRef b.bulletId)
           , words: "Point: " <> maybe "" _.variantText (head b.bulletText)
               <> maybe "" (\e -> " (under " <> e.entryTitle <> ")") (find (\e -> e.entryId == b.bulletEntry) library.viewEntries)
           }
+        tags = library.viewTags <#> \t -> { ref: SubjectTag t.tagId, words: "Tag: " <> tagLabel t }
+        people = library.viewPeople <#> \p -> { ref: SubjectPerson p.personId, words: "Person: " <> p.personName }
       in
-        if wanted == "" then [] else filter (has <<< _.words) (entries <> paragraphs <> points)
+        if wanted == "" then [] else filter (has <<< _.words) (entries <> paragraphs <> points <> tags <> people)
 
     itemButton :: Named -> Nut
     itemButton n =
@@ -159,16 +162,21 @@ page store = do
 
     itemCard :: Maybe ItemWhy -> Nut
     itemCard = case _ of
-      Nothing -> Shell.card [ Shell.heading "One item", Shell.muted "Find an item on the left, or click one in a list below." ]
+      Nothing -> Shell.card [ Shell.heading "One item", Shell.muted "Find an entry, point, paragraph, tag or person on the left, or click one in a list below." ]
       Just why ->
         Shell.card
           [ Shell.heading why.whyTitle
           , D.p [ DA.klass_ (if why.whyShown then "why-verdict printed" else "why-verdict left-out") ]
-              [ text_ (if why.whyShown then "This document prints it." else "This document does not print it.") ]
+              [ text_ (if why.whyShown then "This document prints this." else "This document does not print this.") ]
           , D.div_ [ Shell.muted (if null why.whyTags then "It has no tags." else "Tags: " <> joinWith ", " why.whyTags <> ".") ]
           , D.div_
               [ if null why.whyScore then Shell.muted "The target gives none of its tags any weight."
                 else Shell.muted ("Worth to this target: " <> joinWith ", " (why.whyScore <#> \p -> p.scoreLabel <> " " <> signed p.scorePoints) <> ".")
+              ]
+          , if null why.whyEvidence then D.span_ []
+            else D.div_
+              [ D.h3_ [ text_ (why.whyEvidenceTitle <> " (" <> show (length why.whyEvidence) <> ")") ]
+              , D.div [ DA.klass_ "why-items" ] (itemButton <$> why.whyEvidence)
               ]
           , if null why.whyTraces then Shell.muted "No list in this profile can hold this sort of item."
             else D.div_
@@ -220,7 +228,7 @@ page store = do
         [ D.div_
             [ Shell.card
                 [ Shell.heading "Find an item"
-                , textField "Title or words" "" search.push
+                , textField "Title, words, tag or name" "" search.push
                 , (Tuple <$> loaded store <*> search.poll) <#~> \(Tuple library typed) ->
                     let
                       found = matches library typed

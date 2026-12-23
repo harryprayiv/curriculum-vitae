@@ -119,6 +119,9 @@ data Roll = Roll
   , rollPins :: [Id Entry]
   , rollExclusions :: [Id Entry]
   , rollOverflow :: Maybe Overflow
+  , rollHideYears :: Maybe Bool
+  -- ^ Just True prints the listed entries by title alone, with no years
+  -- (D82). Absent in rolls saved before version 2.3, which print years.
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)

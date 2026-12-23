@@ -29,7 +29,7 @@ library overflow limit =
   build
     ( EntrySaved ((entry 20 Employment [] (Dated (inMonth 2008 1) Present)) {entryTitle = "Rigging electrician"})
         : [EntrySaved (credit (30 + fromIntegral i) (2010 + i)) | i <- [1 .. 6]]
-          <> [RollSaved (Roll (uid 20) [Credit] QTrue NewestFirst limit 0 [] [] overflow)]
+          <> [RollSaved (Roll (uid 20) [Credit] QTrue NewestFirst limit 0 [] [] overflow Nothing)]
     )
 
 document :: Library -> [Section] -> ResolvedDocument
@@ -61,10 +61,10 @@ spec = do
       let shown = section 51 [Credit] QTrue 1 9
       -- One credit is shown in full, so five are candidates and two are listed.
       rollMore (document (library (more "more") 2) [jobs, shown]) `shouldBe` [Just "and 3 more"]
-      let l = build [EntrySaved ((entry 20 Employment [] Undated) {entryTitle = "Job"}), EntrySaved (credit 31 2011), EntrySaved (credit 32 2012), EntrySaved (credit 33 2013), RollSaved (Roll (uid 20) [Credit] QTrue NewestFirst 1 0 [] [uid 31] (more "more"))]
+      let l = build [EntrySaved ((entry 20 Employment [] Undated) {entryTitle = "Job"}), EntrySaved (credit 31 2011), EntrySaved (credit 32 2012), EntrySaved (credit 33 2013), RollSaved (Roll (uid 20) [Credit] QTrue NewestFirst 1 0 [] [uid 31] (more "more") Nothing)]
       rollMore (document l [jobs]) `shouldBe` [Just "and 1 more"]
     it "does not count pinned entries, which are always listed" $ do
-      let l = build [EntrySaved ((entry 20 Employment [] Undated) {entryTitle = "Job"}), EntrySaved (credit 31 2011), EntrySaved (credit 32 2012), EntrySaved (credit 33 2013), RollSaved (Roll (uid 20) [Credit] QTrue NewestFirst 2 0 [uid 31] [] (more "more"))]
+      let l = build [EntrySaved ((entry 20 Employment [] Undated) {entryTitle = "Job"}), EntrySaved (credit 31 2011), EntrySaved (credit 32 2012), EntrySaved (credit 33 2013), RollSaved (Roll (uid 20) [Credit] QTrue NewestFirst 2 0 [uid 31] [] (more "more") Nothing)]
       rollMore (document l [jobs]) `shouldBe` [Just "and 1 more"]
     it "prints the count after the last listed entry in every text format" $ do
       let shape = outline (document (library (more "more") 2) [jobs])
@@ -91,9 +91,9 @@ spec = do
 
   describe "commands" $ do
     it "refuse empty or very long words after the count" $ do
-      refused (RollSaved (Roll (uid 20) [Credit] QTrue NewestFirst 2 0 [] [] (more "  "))) `shouldBe` True
+      refused (RollSaved (Roll (uid 20) [Credit] QTrue NewestFirst 2 0 [] [] (more "  ") Nothing)) `shouldBe` True
       refused (ProfileSaved (resumeProfile [(section 51 [Credit] QTrue 2 9) {sectionOverflow = more (T.replicate 41 "x")}])) `shouldBe` True
-      refused (RollSaved (Roll (uid 20) [Credit] QTrue NewestFirst 2 0 [] [] (more "more"))) `shouldBe` False
+      refused (RollSaved (Roll (uid 20) [Credit] QTrue NewestFirst 2 0 [] [] (more "more") Nothing)) `shouldBe` False
 
   describe "what was stored before overflow still reads" $ do
     it "a section and a roll with no overflow" $ do

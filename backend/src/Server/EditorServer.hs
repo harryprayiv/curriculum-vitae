@@ -76,6 +76,7 @@ jsonServer env =
     :<|> commands
     :<|> (\aggregate -> ok (history aggregate))
     :<|> resolveDraft
+    :<|> (\draft -> run env (Publish.countPages draft))
     :<|> (\draft -> explained (\lib -> explainLists lib draft))
     :<|> (\ask -> explained (\lib -> explainList lib (whyListDraft ask) (whyListAbout ask)))
     :<|> (\ask -> explained (\lib -> explainItem lib (whyItemDraft ask) (whyItemAbout ask)))

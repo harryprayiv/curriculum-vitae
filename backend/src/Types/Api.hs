@@ -8,6 +8,7 @@ module Types.Api (
   Changed (..),
   PlaceSearch (..),
   LocationSuggestion (..),
+  PageCount (..),
 ) where
 
 import Data.Aeson (FromJSON, ToJSON)
@@ -48,6 +49,13 @@ data LocationSuggestion = LocationSuggestion
   , suggestionEntries :: [Id Entry]
   , suggestionTitles :: [Text]
   , suggestionPlaces :: [Place]
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (ToJSON, FromJSON, ToSchema)
+
+-- How many pages a draft makes as a PDF in its template (D83).
+newtype PageCount = PageCount
+  { pageCount :: Int
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON, FromJSON, ToSchema)

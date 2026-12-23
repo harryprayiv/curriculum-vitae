@@ -25,7 +25,7 @@ import FRP.Poll (Poll)
 import Store (Choice, Notice(..), Store, ask, loaded)
 import Types.Api (LibraryView)
 import Types.Compose (Draft, LintWarning, Mark(..), Profile, Recipient, RenderOverride, ResolveWarning(..), ResolvedDocument, Section, emptyOverride)
-import Types.Core (Id, ItemRef(..), ProfileT, SectionT, TargetT, unId)
+import Types.Core (DocumentKind(..), Id, ItemRef(..), ProfileT, SectionT, TargetT, unId)
 import Types.Events (Command(..))
 import Types.Place (Place, PlaceSearchKind)
 import Types.Publish (Application, ApplicationStatus(..), Snapshot)
@@ -93,6 +93,9 @@ page store = do
   live <- newHot blank
   applications <- newHot ([] :: Array Application)
   resolved <- newHot (NotAsked :: RemoteData ResolvedDocument)
+  -- How many pages the draft makes as a PDF. Nothing while it is being
+  -- counted or when the count failed.
+  pageCount <- newHot (Nothing :: Maybe Int)
   timer <- Ref.new Nothing
   -- Counts requests, so an answer that arrives after a newer request was
   -- sent is dropped.
@@ -130,6 +133,16 @@ page store = do
               when (current == ticket) $ resolved.push case result of
                 Left err -> Failure (Request.describe err)
                 Right document -> Success document
+            -- The page count needs the draft typeset, which takes longer
+            -- than resolving it, so it is asked for after the preview has
+            -- its answer and is shown when it arrives.
+            liftEffect (pageCount.push Nothing)
+            counted <- Api.pages draft
+            liftEffect do
+              current <- Ref.read latest
+              when (current == ticket) $ pageCount.push case counted of
+                Left _ -> Nothing
+                Right answer -> Just answer.pageCount
         Ref.write (Just id) timer
 
     change f = choice.read >>= (choice.push <<< f)
@@ -360,6 +373,14 @@ page store = do
                             , downloads snapshot.snapshotId
                             , Shell.muted "This is the snapshot as published. Later changes to the library do not change it."
                             ]
+                    , pageCount.poll <#~> case _ of
+                        Nothing -> mempty
+                        Just 1 -> Shell.muted "One page as a PDF."
+                        Just n ->
+                          if document.rdKind == Resume then
+                            D.div [ DA.klass_ "notice warn" ]
+                              [ text_ ("This resume runs to " <> show n <> " pages as a PDF. Lower a section's limit, or turn on the count of left-out entries, to bring it back to one.") ]
+                          else Shell.muted (show n <> " pages as a PDF.")
                     , if null document.rdWarnings then D.div_ []
                       else D.ul [ DA.klass_ "warnings" ] (document.rdWarnings <#> \w -> D.li_ [ text_ (warningText library w) ])
                     , if null document.rdLint then D.div_ []

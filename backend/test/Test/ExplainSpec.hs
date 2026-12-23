@@ -2,6 +2,7 @@ module Test.ExplainSpec (spec) where
 
 import Data.Aeson (encode)
 import qualified Data.List as List
+import qualified Data.Map.Strict as Map
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -102,10 +103,65 @@ events r =
   ]
 
 baseRoll :: Roll
-baseRoll = Roll (uid 20) [Credit] (QTag tagLighting) MostDaysFirst 2 1 [] [uid 27] Nothing
+baseRoll = Roll (uid 20) [Credit] (QTag tagLighting) MostDaysFirst 2 1 [] [uid 27] Nothing Nothing
 
 lib :: Library
 lib = build (events baseRoll)
+
+-- Skills and references. The job carries nix, the credit carries
+-- lighting. Nothing carries rigging. The target weighs welding below zero.
+-- The skills section takes skill and tool tags that the document shows,
+-- one at most; the references section takes two people.
+rigging, welding :: Id Tag
+rigging = uid 14
+welding = uid 15
+
+someone :: Word32 -> Text -> ReferenceStatus -> [Id Entry] -> Person
+someone n name status linked =
+  Person
+    { personId = uid n
+    , personName = name
+    , personRelationship = "Gaffer on the show"
+    , personTitle = Nothing
+    , personOrganisation = Nothing
+    , personEmail = Nothing
+    , personPhone = Nothing
+    , personNotes = ""
+    , personTags = []
+    , personEntries = linked
+    , personReference = status
+    , personShareContact = False
+    }
+
+everything, skillList, referenceList :: Section
+everything = section 60 [Employment, Credit] QTrue 9 9
+skillList = Section (uid 61) "Skills" (BindSkills [Skill, Tool] True) QTrue 1 0 Nothing
+referenceList = Section (uid 62) "References" BindReferences QTrue 2 0 Nothing
+
+derivedProfile :: Bool -> Profile
+derivedProfile evidenced =
+  Profile (uid 102) "Derived" Resume "ats-plain" [everything, skillList {sectionBinding = BindSkills [Skill, Tool] evidenced}, referenceList] Nothing
+
+derivedTarget :: Target
+derivedTarget = Target (uid 201) "Derived" [Weight welding (-2)] general [general]
+
+derivedLib :: Bool -> Library
+derivedLib evidenced =
+  build
+    [ TagCreated (Tag rigging Skill "rigging" Nothing)
+    , TagCreated (Tag welding Skill "welding" Nothing)
+    , EntrySaved (named 20 Employment "Rigging electrician" [tagNix] (Dated (inMonth 2008 1) Present))
+    , EntrySaved (named 21 Credit "Ted 2" [tagLighting] (year 2015))
+    , PersonSaved (someone 70 "Ana" (Agreed (fromGregorian 2026 12 1)) [uid 21])
+    , PersonSaved (someone 71 "Bo" (Agreed (fromGregorian 2026 11 1)) [])
+    , PersonSaved (someone 72 "Cy" NotAsked [uid 21])
+    , PersonSaved (someone 73 "Dee" (Agreed (fromGregorian 2026 10 1)) [])
+    , ProfileSaved (derivedProfile evidenced)
+    , TargetSaved derivedTarget
+    ]
+
+derivedDraft :: Draft
+derivedDraft = Draft (uid 102) (uid 201) emptyOverride Nothing
 
 draft :: Draft
 draft = Draft (profileId profile) (targetId aim) emptyOverride Nothing
@@ -114,8 +170,11 @@ underJob :: ListRef
 underJob = RollList (uid 20)
 
 traceIn :: Library -> Draft -> ListRef -> ItemRef -> Trace
-traceIn l d ref item =
-  just (List.find ((== ref) . traceList) (whyTraces (right (explainItem l d item))))
+traceIn l d ref item = asked l d ref (SubjectItem item)
+
+asked :: Library -> Draft -> ListRef -> Subject -> Trace
+asked l d ref subject =
+  just (List.find ((== ref) . traceList) (whyTraces (right (explainItem l d subject))))
 
 stoppedBy :: Trace -> Maybe StepKey
 stoppedBy t = listToMaybe [stepKey s | s <- traceSteps t, stepResult s == StepFailed]
@@ -127,9 +186,12 @@ credit = EntryRef . uid
 -- with the document.
 agrees :: Library -> Draft -> Expectation
 agrees l d =
-  [ (item, traceName t)
-  | item <- allItemRefs l
-  , t <- whyTraces (right (explainItem l d item))
+  [ (subject, traceName t)
+  | subject <-
+      map SubjectItem (allItemRefs l)
+        <> map SubjectTag (Map.keys (libTags l))
+        <> map SubjectPerson (Map.keys (libPeople l))
+  , t <- whyTraces (right (explainItem l d subject))
   , any ((== StepUnexplained) . stepKey) (traceSteps t)
   ]
     `shouldBe` []
@@ -182,6 +244,45 @@ spec = do
       traceShown (para 80) `shouldBe` True
       stoppedBy (para 81) `shouldBe` Just StepRule
 
+  describe "skills and references" $ do
+    let l = derivedLib True
+        skill t = asked l derivedDraft (SectionList (sectionId skillList)) (SubjectTag t)
+        reference n = asked l derivedDraft (SectionList (sectionId referenceList)) (SubjectPerson (uid n))
+    it "says which skill is printed and names the entries that show it" $ do
+      traceShown (skill tagLighting) `shouldBe` True
+      let why = right (explainItem l derivedDraft (SubjectTag tagLighting))
+      map namedTitle (whyEvidence why) `shouldBe` ["Ted 2"]
+      map namedItem (whyEvidence why) `shouldBe` [SubjectItem (EntryRef (uid 21))]
+    it "names a tag of a namespace the section does not list" $ stoppedBy (skill tagHaskell) `shouldBe` Just StepKind
+    it "names a weight below zero" $ stoppedBy (skill welding) `shouldBe` Just StepWeight
+    it "names a skill nothing printed shows" $ stoppedBy (skill rigging) `shouldBe` Just StepEvidence
+    it "does not ask for evidence when the section does not" $ do
+      let open = asked (derivedLib False) derivedDraft (SectionList (sectionId skillList)) (SubjectTag rigging)
+      [stepResult s | s <- traceSteps open, stepKey s == StepEvidence] `shouldBe` [StepSkipped]
+      stoppedBy open `shouldBe` Just StepLimit
+    it "names the limit of a skills section" $ do
+      stoppedBy (skill tagNix) `shouldBe` Just StepLimit
+      traceSummary (skill tagNix) `shouldSatisfy` T.isInfixOf "ranks 2 of 2"
+    it "says which reference is printed and names the shared entries" $ do
+      traceShown (reference 70) `shouldBe` True
+      traceShown (reference 71) `shouldBe` True
+      map namedTitle (whyEvidence (right (explainItem l derivedDraft (SubjectPerson (uid 70))))) `shouldBe` ["Ted 2"]
+    it "names a person who has not agreed" $ stoppedBy (reference 72) `shouldBe` Just StepAgreed
+    it "names the limit of a references section" $ stoppedBy (reference 73) `shouldBe` Just StepLimit
+    it "shows a skills section from its own side" $ do
+      let list = right (explainList l derivedDraft (SectionList (sectionId skillList)))
+      map namedTitle (listWhyPrinted list) `shouldBe` ["skill:lighting"]
+      [(stageKey s, map namedTitle (stageStopped s)) | s <- listWhyStages list, stageStoppedCount s > 0]
+        `shouldBe` [ (StepKind, ["lang:haskell", "level:senior"])
+                   , (StepWeight, ["skill:welding"])
+                   , (StepEvidence, ["skill:rigging"])
+                   , (StepLimit, ["tool:nix"])
+                   ]
+    it "agrees with the document" $ do
+      agrees l derivedDraft
+      agrees (derivedLib False) derivedDraft
+      agrees l derivedDraft {draftOverride = emptyOverride {overrideDisabled = [sectionId skillList, sectionId referenceList]}}
+
   describe "agreement with the document" $ do
     it "holds for every item and list of the fixture" $ do
       agrees lib draft
@@ -206,7 +307,7 @@ spec = do
             build
               ( events baseRoll
                   <> [ EntrySaved (named 31 Employment "Best boy" [] (Dated (inMonth 2001 1) (Until (inMonth 2007 1))))
-                     , RollSaved (Roll (uid 31) [Credit] QTrue NewestFirst 9 0 [] [] Nothing)
+                     , RollSaved (Roll (uid 31) [Credit] QTrue NewestFirst 9 0 [] [] Nothing Nothing)
                      ]
               )
       agrees two draft
@@ -218,6 +319,7 @@ spec = do
         stages = listWhyStages list
     it "starts with every entry and loses the stopped ones stage by stage" $ do
       stageReached (head stages) `shouldBe` 10
+      map stageKey stages `shouldBe` [StepParent, StepSelf, StepKind, StepListExcluded, StepExcluded, StepRule, StepDays, StepElsewhere, StepLimit]
       and (zipWith (\a b -> stagePassed a == stageReached b) stages (drop 1 stages)) `shouldBe` True
       all (\s -> stageReached s - stagePassed s == stageStoppedCount s) stages `shouldBe` True
     it "ends with what the document prints" $ do

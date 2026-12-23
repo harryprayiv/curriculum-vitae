@@ -1,5 +1,6 @@
 module Service.Publishing (
   publish,
+  countPages,
   listSnapshots,
   getSnapshot,
   issueToken,
@@ -22,7 +23,9 @@ import Effect.GenUUID
 import Effect.LibraryStore
 import Effect.Pdf
 import Effect.SnapshotStore
+import Render.Pages (pdfPageCount)
 import Service.Error
+import Types.Api (PageCount (..))
 import Types.Compose
 import Types.Core (ItemRef (..))
 import Types.Id (Id)
@@ -57,6 +60,20 @@ toSnapshot secret row tokens =
 -- nothing is stored. Lint warnings never stop a publish. A placeholder
 -- that was not filled does: a letter that says "{company}" must not leave
 -- the machine.
+-- The number of pages the draft makes as a PDF (D83). The draft is
+-- typeset exactly as publishing would typeset it and the pages of the
+-- result are counted; nothing is stored.
+countPages :: (LibraryStore :> es, Pdf :> es) => Draft -> Eff es (Either ServiceError PageCount)
+countPages draft = do
+  (position, lib) <- readLibrary
+  case resolve position lib draft of
+    Left reason -> pure (Left (NotFound reason))
+    Right document -> do
+      rendered <- renderPdf document
+      pure $ case rendered of
+        Left reason -> Left (Upstream reason)
+        Right pdf -> maybe (Left (Upstream "The pages of the PDF could not be counted.")) (Right . PageCount) (pdfPageCount pdf)
+
 publish ::
   (LibraryStore :> es, SnapshotStore :> es, Pdf :> es, Clock :> es, GenUUID :> es) =>
   Secret ->

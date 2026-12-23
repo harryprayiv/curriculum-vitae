@@ -251,6 +251,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .notice { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.6rem 1.8rem; white-space: pre-line; background: var(--surface); border-bottom: 1px solid var(--line); }
 .notice.good { background: var(--good-soft); border-left: 4px solid var(--good); }
 .notice.bad { background: var(--bad-soft); border-left: 4px solid var(--bad); color: var(--bad); }
+.notice.warn { background: var(--warn-soft); border-left: 4px solid var(--warn); color: var(--warn); }
 main .notice { border: 1px solid var(--line); border-radius: var(--radius-small); padding: 0.55rem 0.8rem; }
 
 /* ── Lists and tables ──────────────────────────────────────────────── */

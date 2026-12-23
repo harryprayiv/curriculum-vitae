@@ -91,8 +91,8 @@ spec = do
       }
       `is` "{\"workDayId\":\"00000000-0000-0000-0000-000000000005\",\"workDate\":\"2024-06-14\",\"workCall\":\"18:00:00\",\"workWrap\":\"2024-06-15T06:00:00\",\"workProduction\":\"KCFH\",\"workLocation\":null,\"workTitle\":\"KCFH Call Time\",\"workNote\":\"\",\"workCalendarUid\":\"A-4\",\"workAttribution\":{\"tag\":\"Unassigned\"}}"
   it "rolls" $
-    Roll (uid 20) [Credit] QTrue MostDaysFirst 12 2 [uid 21] [] Nothing
-      `is` "{\"rollEntry\":\"00000000-0000-0000-0000-000000000014\",\"rollKinds\":[\"Credit\"],\"rollQuery\":{\"tag\":\"QTrue\"},\"rollOrder\":\"MostDaysFirst\",\"rollMax\":12,\"rollMinDays\":2,\"rollPins\":[\"00000000-0000-0000-0000-000000000015\"],\"rollExclusions\":[],\"rollOverflow\":null}"
+    Roll (uid 20) [Credit] QTrue MostDaysFirst 12 2 [uid 21] [] Nothing Nothing
+      `is` "{\"rollEntry\":\"00000000-0000-0000-0000-000000000014\",\"rollKinds\":[\"Credit\"],\"rollQuery\":{\"tag\":\"QTrue\"},\"rollOrder\":\"MostDaysFirst\",\"rollMax\":12,\"rollMinDays\":2,\"rollPins\":[\"00000000-0000-0000-0000-000000000015\"],\"rollExclusions\":[],\"rollOverflow\":null,\"rollHideYears\":null}"
   it "attributing days" $
     WorkDaysAttributed [uid 5] NotWork
       `is` "{\"tag\":\"WorkDaysAttributed\",\"eventDays\":[\"00000000-0000-0000-0000-000000000005\"],\"eventAttribution\":{\"tag\":\"NotWork\"}}"

@@ -17,6 +17,8 @@ Version 2.1 made the place search local, added the count of left-out items, the 
 
 Version 2.2 added the Why page, which says why an item is or is not printed. It has a section below. It stores nothing new, so a database from 2.0 or 2.1 opens unchanged.
 
+Version 2.3 explains skills and references on the Why page, shows the page count in the composer with a warning when a resume passes one page, adds a switch on the list under a job that leaves the years out, and keeps the composer's profile, target and section switches across a reload. The page count typesets the draft with Typst each time the preview changes; here that took under a tenth of a second. The composer's choice is kept in the browser's storage, per browser. A database from 2.0, 2.1 or 2.2 opens unchanged.
+
 A database made by version 1 opens unchanged. Nothing is migrated: every field version 2 added is optional, an entry with no place prints its location text as before, and a profile with no style prints as it did.
 
 Licence: AGPL-3.0-only.
@@ -117,7 +119,7 @@ The navigation column has three buttons: Auto, Day and Night. Auto follows the s
 
 A list that has more items than room can end with a count of the rest.
 
-- **Under an entry.** The list of other entries printed under an entry (the credits under a job) has "At most" and, beside it, "Count the entries left out". Ticked, the line ends "..., and 109 more". The words after the number can be changed, for example to "more credits".
+- **Under an entry.** The list of other entries printed under an entry (the credits under a job) has "At most" and, beside it, "Count the entries left out". Ticked, the line ends "..., and 109 more". The words after the number can be changed, for example to "more credits". Under it, "Leave the years out, and list titles only" prints "Patriots Day, Ted 2, and 109 more" in place of "Patriots Day (2016), Ted 2 (2015), and 109 more".
 - **A section.** Each section of entries or skills has the same tick box next to its maximum. Ticked, the section ends with a line of its own: "and 12 more credits".
 
 The count is what the list would have shown with no limit, less what it shows. It does not count entries you excluded or entries printed in full elsewhere in the document.
@@ -137,7 +139,7 @@ For a credit that should be under a job and is not, find the credit, read the ro
 
 The page changes nothing. The backend works out every answer and reads what is printed from the same resolver that makes the document, so an explanation cannot say something different from the preview. If the two ever disagreed the explanation would say so on the page; the backend tests run every item of their sample libraries through every list to check that they do not.
 
-Skills and references sections are listed but not explained. They are worked out from the entries the document prints.
+Skills and references work the same way. Find a tag or a person by name, or open the skills or references section. A skill has its own checks: its namespace is one the section lists, the rule admits it, the target does not weigh it below zero, something printed shows it (when the section asks for that), and it ranks within the limit. The page also names the printed entries that show the skill. A person must have agreed to be a reference, and the page names the printed entries you worked on together.
 
 The pictures are drawn with [Hylograph](https://github.com/afcondon/purescript-hylograph-selection) (MIT and ISC), pinned in `flake.nix`. It is PureScript and brings no npm package.
 

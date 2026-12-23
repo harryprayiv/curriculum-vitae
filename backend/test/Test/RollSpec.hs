@@ -40,7 +40,7 @@ worked n credit d =
           }
 
 roll :: Word32 -> Roll
-roll owner = Roll (uid owner) [Credit] (QTag tagLighting) NewestFirst 12 0 [] [] Nothing
+roll owner = Roll (uid owner) [Credit] (QTag tagLighting) NewestFirst 12 0 [] [] Nothing Nothing
 
 -- A job and four credits. 21, 22 and 23 carry the lighting tag; 24 does
 -- not. 22 has three work days and 21 one.
@@ -64,6 +64,11 @@ listed l sections =
 
 warnings :: Library -> [ResolveWarning]
 warnings l = rdWarnings (resolveWith 7 l (resumeProfile [jobs]) (target [] general [general]) Map.empty emptyOverride Nothing)
+
+years :: Library -> [Text]
+years l =
+  let doc = resolveWith 7 l (resumeProfile [jobs]) (target [] general [general]) Map.empty emptyOverride Nothing
+   in [riYears i | s <- rdSections doc, EntriesBody es <- [rsBody s], e <- es, i <- reRoll e]
 
 jobs :: Section
 jobs = section 50 [Employment] QTrue 9 9
@@ -111,6 +116,14 @@ spec = do
       rollYears (Dated (inMonth 2024 3) Present) `shouldBe` "2024\x2013"
     it "prints one year once" $
       rollYears (Dated (inMonth 2016 3) (Until (inMonth 2016 9))) `shouldBe` "2016"
+
+  describe "leaving the years out" $ do
+    it "prints years unless the roll says otherwise" $
+      years (with (roll 20)) `shouldBe` ["2016", "2015", ""]
+    it "prints titles alone when the roll leaves the years out" $
+      years (with ((roll 20) {rollHideYears = Just True})) `shouldBe` ["", "", ""]
+    it "reads a roll saved before the switch existed as printing years" $
+      years (with ((roll 20) {rollHideYears = Nothing})) `shouldBe` years (with ((roll 20) {rollHideYears = Just False}))
 
   describe "commands" $ do
     let base = build events

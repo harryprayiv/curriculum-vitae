@@ -15,6 +15,11 @@ module Domain.Resolve (
   eligibleBullets,
   RollPlan (..),
   rollPlan,
+  Holdings (..),
+  holdings,
+  evidenceFor,
+  rankSkills,
+  rankReferences,
   recency,
 ) where
 
@@ -238,6 +243,65 @@ rankParagraphs lib target marks section =
       , paragraphId (rankedItem r)
       )
 
+-- What a document holds once its sections and rolls are filled: every
+-- entry printed in full or listed in a roll, in document order and each
+-- once, and for each the tags it shows, which are its own and those of
+-- its printed bullets. Skills and references are worked out from this.
+data Holdings = Holdings
+  { holdOrder :: [Id Entry]
+  , holdTags :: Map (Id Entry) [Id Tag]
+  }
+
+holdings :: Library -> [ResolvedSection] -> Holdings
+holdings lib sections = Holdings order shown
+  where
+    full = [re | s <- sections, EntriesBody es <- [rsBody s], re <- es]
+    order = List.nub (concat [reId re : map riEntry (reRoll re) | re <- full])
+    bulletTagsOf rb = maybe [] bulletTags (Map.lookup (rbId rb) (libBullets lib))
+    ownTags e = maybe [] entryTags (Map.lookup e (libEntries lib))
+    shown =
+      Map.fromListWith
+        (\new old -> old <> new)
+        ([(e, ownTags e) | e <- order] <> [(reId re, concatMap bulletTagsOf (reBullets re)) | re <- full])
+
+-- The entries of the document that show a tag, in document order.
+evidenceFor :: Holdings -> Id Tag -> [Id Entry]
+evidenceFor h t = [e | e <- holdOrder h, t `elem` Map.findWithDefault [] e (holdTags h)]
+
+-- Skills (D50): tags of the bound namespaces that the section query
+-- admits on their own, without a negative weight, and with evidence when
+-- asked. Best first: weight, then evidence, then name, then id. The score
+-- of a ranked skill is its weight.
+rankSkills :: Library -> Target -> Holdings -> Section -> [Namespace] -> Bool -> [Ranked Tag]
+rankSkills lib target held section spaces evidenced =
+  [ Ranked tag w False
+  | (tag, w, _) <-
+      List.sortBy
+        (comparing (\(tag, w, ev) -> (Down w, Down ev, T.toLower (tagValue tag), tagId tag)))
+        [ (tag, w, ev)
+        | tag <- Map.elems (libTags lib)
+        , tagNamespace tag `elem` spaces
+        , satisfies (libTags lib) [tagId tag] (sectionQuery section)
+        , let w = scoreTags target [tagId tag]
+        , w >= 0
+        , let ev = length (evidenceFor held (tagId tag))
+        , not evidenced || ev > 0
+        ]
+  ]
+
+-- References (D52): people who agreed to be references and whose tags the
+-- section query admits. Most shared entries in this document first, then
+-- name, then id. The score of a ranked person is that number of entries.
+rankReferences :: Library -> Holdings -> Section -> [Ranked Person]
+rankReferences lib held section =
+  List.sortBy
+    (comparing (\r -> (Down (rankedScore r), personName (rankedItem r), personId (rankedItem r))))
+    [ Ranked p (length [() | i <- holdOrder held, i `elem` personEntries p]) False
+    | p <- Map.elems (libPeople lib)
+    , Agreed _ <- [personReference p]
+    , satisfies (libTags lib) (personTags p) (sectionQuery section)
+    ]
+
 -- What one roll lists, given the entries already in the document
 -- (claimed) and the days worked per entry. planMatched is every entry the
 -- roll would list with no limit, best first; planChosen is what it lists.
@@ -337,7 +401,8 @@ resolveWith position lib profile target marks override recipient =
             -- The entries the roll would list with no limit, less the ones
             -- it lists (D69).
             more = moreText (rollOverflow r) (length matched - min room (length matched))
-            items = [RollItem (entryId e) (entryTitle e) (rollYears (entryDates e)) (dayCount (entryId e)) | e <- chosen]
+            years e = if rollHideYears r == Just True then "" else rollYears (entryDates e)
+            items = [RollItem (entryId e) (entryTitle e) (years e) (dayCount (entryId e)) | e <- chosen]
             warnings = [PinsExceedRollLimit (rollEntry r) (length pins) (rollMax r) | length pins > rollMax r]
          in (Set.union claimed (Set.fromList (map entryId chosen)), (re {reRoll = items, reRollMore = more}, warnings))
 
@@ -357,86 +422,40 @@ resolveWith position lib profile target marks override recipient =
       Just BindReferences -> s {rsBody = ReferencesBody (references (sectionsById Map.! rsId s))}
       _ -> s
 
-    -- Every entry in the document in full or in a roll, in document order,
-    -- each once.
-    documentOrder =
-      List.nub (concat [reId re : map riEntry (reRoll re) | s <- sections, EntriesBody es <- [rsBody s], re <- es])
+    held = holdings lib sections
 
-    -- The tags each such entry shows: its own and those of its printed
-    -- bullets.
-    shownTags =
-      Map.fromListWith
-        (<>)
-        ( [ (reId re, concatMap bulletTagsOf (reBullets re))
-          | s <- sections
-          , EntriesBody es <- [rsBody s]
-          , re <- es
-          ]
-            <> [(e, []) | e <- documentOrder]
-        )
-    bulletTagsOf rb = maybe [] bulletTags (Map.lookup (rbId rb) (libBullets lib))
-    evidence t =
-      length
-        [ ()
-        | (e, bulletTagList) <- Map.toList shownTags
-        , t `elem` (maybe [] entryTags (Map.lookup e (libEntries lib)) <> bulletTagList)
-        ]
-
-    -- Tags of the bound namespaces that the section query admits on their
-    -- own, without a negative weight, and with evidence when asked. Best
-    -- first: weight, then evidence, then name, then id. Lines follow the
-    -- first appearance of each group in that order.
     skillLines section spaces evidenced =
-      let ranked =
-            List.sortBy
-              (comparing (\(tag, w, ev) -> (Down w, Down ev, T.toLower (tagValue tag), tagId tag)))
-              [ (tag, w, ev)
-              | tag <- Map.elems (libTags lib)
-              , tagNamespace tag `elem` spaces
-              , admits (sectionQuery section) [tagId tag]
-              , let w = scoreTags target [tagId tag]
-              , w >= 0
-              , let ev = evidence (tagId tag)
-              , not evidenced || ev > 0
-              ]
+      let ranked = rankSkills lib target held section spaces evidenced
           kept = take (sectionMaxEntries section) ranked
-          groupOrder = List.nub [tagGroup tag | (tag, _, _) <- kept]
-       in ( [ SkillLine g [ResolvedSkill (tagId tag) (tagValue tag) ev w | (tag, w, ev) <- kept, tagGroup tag == g]
+          groupOrder = List.nub [tagGroup (rankedItem r) | r <- kept]
+       in ( [ SkillLine
+                g
+                [ ResolvedSkill (tagId tag) (tagValue tag) (length (evidenceFor held (tagId tag))) (rankedScore r)
+                | r <- kept
+                , let tag = rankedItem r
+                , tagGroup tag == g
+                ]
             | g <- groupOrder
             ]
           , moreText (sectionOverflow section) (length ranked - length kept)
           )
 
-    -- People who agreed to be references and whose tags the section query
-    -- admits. Most shared entries in this document first, then name, then
-    -- id. Contact details only for people who allow them.
+    -- Contact details only for people who allow them.
     references section =
-      let workedOn p =
-            [ entryTitle e
-            | i <- documentOrder
-            , i `elem` personEntries p
-            , Just e <- [Map.lookup i (libEntries lib)]
-            ]
-          ranked =
-            List.sortBy
-              (comparing (\p -> (Down (length (workedOn p)), personName p, personId p)))
-              [ p
-              | p <- Map.elems (libPeople lib)
-              , Agreed _ <- [personReference p]
-              , admits (sectionQuery section) (personTags p)
-              ]
-       in [ ResolvedReference
-              { refPerson = personId p
-              , refName = personName p
-              , refRelationship = personRelationship p
-              , refTitle = personTitle p
-              , refOrganisation = personOrganisation p
-              , refEmail = if personShareContact p then personEmail p else Nothing
-              , refPhone = if personShareContact p then personPhone p else Nothing
-              , refWorkedOn = workedOn p
-              }
-          | p <- take (sectionMaxEntries section) ranked
-          ]
+      [ ResolvedReference
+          { refPerson = personId p
+          , refName = personName p
+          , refRelationship = personRelationship p
+          , refTitle = personTitle p
+          , refOrganisation = personOrganisation p
+          , refEmail = if personShareContact p then personEmail p else Nothing
+          , refPhone = if personShareContact p then personPhone p else Nothing
+          , refWorkedOn = map entryTitle (rankedItem r `sharedWith` held)
+          }
+      | r <- take (sectionMaxEntries section) (rankReferences lib held section)
+      , let p = rankedItem r
+      ]
+    sharedWith p h = [e | i <- holdOrder h, i `elem` personEntries p, Just e <- [Map.lookup i (libEntries lib)]]
 
     -- Step 6b, applied to every text that survived trimming.
     filled = map fillSection derived
@@ -476,7 +495,6 @@ resolveWith position lib profile target marks override recipient =
       ReferencesBody rs -> null rs
 
 
-    admits query tags = satisfies (libTags lib) tags query
 
     resolveSection :: Section -> (ResolvedSection, [ResolveWarning])
     resolveSection section = case sectionBinding section of

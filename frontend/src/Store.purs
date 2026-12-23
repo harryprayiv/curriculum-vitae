@@ -12,10 +12,12 @@ import Prelude
 import API.Editor as Api
 import API.Request (ApiError)
 import API.Request as Request
-import Data.Either (Either(..))
+import Data.Array (elem, filter, find)
+import Data.Either (Either(..), either)
 import Data.Filterable (filterMap)
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), fromMaybe, maybe)
 import Effect (Effect)
+import Effect.Exception (try)
 import Effect.Aff (Aff, launchAff_)
 import Effect.Class (liftEffect)
 import FRP.Poll (Poll)
@@ -25,6 +27,10 @@ import Types.Core (Id, ProfileT, TargetT)
 import Types.Events (Command)
 import Types.RemoteData (RemoteData(..))
 import Utils.Hot (Hot, newHot)
+import Web.HTML (window)
+import Web.HTML.Window (localStorage)
+import Web.Storage.Storage (getItem, setItem)
+import Yoga.JSON (readJSON_, writeJSON)
 
 data Notice
   = Quiet
@@ -68,13 +74,24 @@ newStore :: Effect Store
 newStore = do
   library <- newHot Loading
   notice <- newHot Quiet
-  choice <- newHot ({ profile: Nothing, target: Nothing, override: emptyOverride } :: Choice)
+  remembered <- recallChoice
+  held <- newHot remembered
   let
+    -- Every change of the choice is also written to the browser's storage,
+    -- so a reload opens the same document.
+    choice = held { push = \c -> held.push c *> rememberChoice c }
+
     refresh = launchAff_ do
       result <- Api.library
-      liftEffect $ library.push case result of
-        Left err -> Failure (Request.describe err)
-        Right view -> Success view
+      liftEffect case result of
+        Left err -> library.push (Failure (Request.describe err))
+        Right view -> do
+          -- A remembered profile, target or section may have been deleted
+          -- since. Drop what no longer exists before any page reads it.
+          current <- held.read
+          let kept = existing view current
+          when (kept /= current) (choice.push kept)
+          library.push (Success view)
 
     send commands done = launchAff_ do
       result <- Api.commands commands
@@ -93,6 +110,36 @@ newStore = do
     , say: notice.push
     , choice
     }
+
+noChoice :: Choice
+noChoice = { profile: Nothing, target: Nothing, override: emptyOverride }
+
+-- The choice with everything that is not in the library removed.
+existing :: LibraryView -> Choice -> Choice
+existing view c =
+  let
+    profile = c.profile >>= \i -> find (\p -> p.profileId == i) view.viewProfiles
+    target = c.target >>= \i -> find (\t -> t.targetId == i) view.viewTargets
+    sections = maybe [] (map _.sectionId <<< _.profileSections) profile
+    known = filter (_ `elem` sections)
+  in
+    { profile: _.profileId <$> profile
+    , target: _.targetId <$> target
+    , override: { overrideOrder: known c.override.overrideOrder, overrideDisabled: known c.override.overrideDisabled }
+    }
+
+choiceKey :: String
+choiceKey = "curriculum-vitae.choice"
+
+-- Storage can be unavailable or hold something unreadable. Either way the
+-- page starts with nothing chosen.
+recallChoice :: Effect Choice
+recallChoice = do
+  saved <- try (window >>= localStorage >>= getItem choiceKey)
+  pure (fromMaybe noChoice (either (const Nothing) identity saved >>= readJSON_))
+
+rememberChoice :: Choice -> Effect Unit
+rememberChoice c = void (try (window >>= localStorage >>= setItem choiceKey (writeJSON c)))
 
 -- Run a request that is not a library command and report a failure in the
 -- message bar.

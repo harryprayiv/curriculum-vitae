@@ -7,7 +7,7 @@ import Data.Either (Either)
 import Data.Maybe (fromMaybe)
 import JSURI (encodeURIComponent)
 import Effect.Aff (Aff)
-import Types.Api (CommandResult, CoverageReport, LibraryView, LocationSuggestion)
+import Types.Api (CommandResult, CoverageReport, LibraryView, LocationSuggestion, PageCount)
 import Types.Compose (Draft, LintWarning, ResolvedDocument)
 import Types.Core (ApplicationT, CandidateT, Id, SnapshotT, TokenT, unId)
 import Types.Events (Command, EventRecord)
@@ -31,6 +31,11 @@ history aggregate = get ("/api/history/" <> aggregate)
 
 resolve :: Draft -> Aff (Either ApiError ResolvedDocument)
 resolve = post "/api/resolve"
+
+-- How many pages the draft makes as a PDF in its template. The backend
+-- typesets it to find out, so this is slower than resolve.
+pages :: Draft -> Aff (Either ApiError PageCount)
+pages = post "/api/pages"
 
 -- Why an item is or is not in a document: the lists of the document, one
 -- list seen from its own side, and one item through every list.

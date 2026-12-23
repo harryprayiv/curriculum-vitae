@@ -20,19 +20,27 @@
 -- plain text files. Its decisions are D69 to D74. Version 2.2, the same
 -- day, added the Why page: for a chosen document it says, check by check,
 -- why an item is or is not printed in each list, and what each list did
--- with every item. Its decisions are D75 to D80.
+-- with every item. Its decisions are D75 to D80. Version 2.3, on
+-- 2026-12-22, explained skills and references on the Why page, added
+-- the page count in the composer and the switch that leaves years out of
+-- a roll, kept the composer's choice across a reload, and fixed the
+-- checker errors. Its decisions are D81 to D85.
 --
 -- Checker status, measured with allium 3.10.0 on 2026-12-21: the file as
 -- it stood before version 2 gives 87 errors under `allium check`, most of
 -- them requires clauses written as prose and bindings used inside where
 -- filters. The version 2 additions were written to add none, and the
--- count after them, after version 2.1 and after version 2.2, is the
--- same 87. The older errors are not yet fixed.
+-- count after them, after version 2.1 and after version 2.2, was the
+-- same 87. Version 2.3 fixed them: the file now checks with no errors.
+-- 25 warnings remain (unused definitions and bindings, two import
+-- statuses no rule assigns, Resolutions used as a collection in the
+-- invariants, and hints the checker wants on the external Template
+-- entity and the deferred items).
 --
 -- How to read this file
 --   Value types and enumerations come first, then entities, then the rules
 --   that change them, then resolution, then invariants, then the screens as
---   surfaces. The Decisions section at the end (D1 to D80) lists every
+--   surfaces. The Decisions section at the end (D1 to D85) lists every
 --   choice made where the brief was silent. Each took the more restrictive
 --   option unless it says otherwise.
 --
@@ -57,7 +65,7 @@
 --     from version 2.1: Overflow, PlaceSearch, LocationSuggestion, and
 --     from version 2.2: ListRef, StepKey, StepResult, RuleLine, Step,
 --     Trace, ScorePart, ItemWhy, ListSummary, Named, Stage, ListWhy,
---     WhyItem and WhyList.
+--     WhyItem and WhyList, and from version 2.3: Subject and PageCount.
 
 ----------------------------------------------------------------------
 -- Value Types
@@ -66,6 +74,19 @@
 -- A point on the calendar to the precision it is known: a month, or a year
 -- alone when the month is not known (D44). month, when present, is 1 to
 -- 12. A year-only point prints as the year: "2014", "2014 to 2016".
+-- A calendar day, and a time of day to the minute, both as written with
+-- no time zone.
+value Date {
+    year: Integer
+    month: Integer
+    day: Integer
+}
+
+value Time {
+    hour: Integer
+    minute: Integer
+}
+
 value YearMonth {
     year: Integer
     month: Integer?
@@ -449,10 +470,10 @@ entity Tag {
     -- The heading a skills section prints the tag under (D51).
     group: String?
 
-    entries: Entry with this in tags
-    bullets: Bullet with this in tags
-    paragraphs: Paragraph with this in tags
-    people: Person with this in tags
+    entries: Set<Entry> with this in tags
+    bullets: Set<Bullet> with this in tags
+    paragraphs: Set<Paragraph> with this in tags
+    people: Set<Person> with this in tags
 }
 
 -- Someone the user has worked with (D52). entries are what they worked on
@@ -620,7 +641,7 @@ entity Snapshot {
     pdf: String
     published_at: Timestamp
 
-    tokens: ShareToken with snapshot = this
+    tokens: Set<ShareToken> with snapshot = this
 }
 
 -- A revocable signed share token. The string in the link is the token id
@@ -647,7 +668,7 @@ entity Application {
     letter: Snapshot?
     status: drafted | sent | interviewing | offer | rejected | withdrawn
 
-    changes: StatusChange with application = this
+    changes: Set<StatusChange> with application = this
 
     transitions status {
         drafted -> sent
@@ -694,7 +715,7 @@ entity ImportRun {
     fetched: Integer
     staged: Integer
 
-    candidates: StagedCandidate with run = this
+    candidates: Set<StagedCandidate> with run = this
 }
 
 -- One source record waiting for a decision.
@@ -709,12 +730,13 @@ entity StagedCandidate {
     merge_target: Entry?
     status: staged | accepted | merged | rejected
 
-    existing_link: SourceLinks where adapter = this.adapter and source_id = this.source_id
-    linked_entry: existing_link.entry ?? merge_target
+    existing_link: SourceLink where adapter = this.adapter and source_id = this.source_id
+    -- The entry of the existing link when there is one, else merge_target.
+    linked_entry: linked_or(existing_link, merge_target)
 
     -- Entries that may already hold this record, shown when the candidate
     -- is not linked (D43).
-    similar: Entries where kind = this.kind
+    similar: Entry where kind = this.kind
                        and squash(title) = squash(this.fields.title)
                        and years_overlap(dates, this.fields.dates)
 
@@ -756,6 +778,9 @@ entity Roll {
     exclusions: List<Entry>
     -- What the roll says about the entries it had no room for (D69).
     overflow: Overflow?
+    -- When true the listed entries print by title alone, with no years
+    -- (D82). Absent in rolls saved before version 2.3, which print years.
+    hide_years: Boolean?
 }
 
 -- One day of work, from the work calendar or logged by hand (D46).
@@ -774,9 +799,9 @@ entity WorkDay {
     attribution: unassigned | counts_toward | not_work
     entry: Entry when attribution = counts_toward
 
-    -- The days that count toward an Entry, counted by distinct date.
-    days_worked(e: Entry): WorkDays where attribution = counts_toward and entry = e
-                           count distinct date
+    -- days_worked(entry), used by the rolls, is the number of distinct
+    -- dates among the work days with attribution = counts_toward and
+    -- entry = that entry.
 }
 
 ----------------------------------------------------------------------
@@ -848,6 +873,10 @@ rule CommitBatch {
             Applied(c)
         LibraryChanged()
     @guidance
+        -- Applied(c) raises the trigger named after the event. A rule
+        -- whose when: names an event, as in TagRenamed(tag, value), runs
+        -- when that event is applied, and its requires: lines are what
+        -- accepted(c) checks.
         -- Backend: Effect.LibraryStore.Commit. Domain.Decide.decideAll is
         -- accepted; Domain.Library.apply is Applied and is the only code
         -- that changes the library. The projection is held in memory and
@@ -870,7 +899,7 @@ rule SeedEmptyLog {
 -- Identity -----------------------------------------------------------
 
 rule SetIdentity {
-    when: Applied(IdentitySet(identity))
+    when: IdentitySet(identity)
     requires: identity.contacts.all(c => c.label != "" and c.value != "")
     requires: place_problems(identity) = 0
     ensures: Identity = identity
@@ -883,9 +912,9 @@ rule SetIdentity {
 -- Tags ---------------------------------------------------------------
 
 rule CreateTag {
-    when: Applied(TagCreated(namespace, value))
+    when: TagCreated(namespace, value)
     requires: value = trimmed(value) and value != ""
-    requires: not exists Tags where namespace = namespace and lower(value) = lower(this.value)
+    requires: not exists Tag where namespace = namespace and lower(value) = lower(this.value)
     ensures: Tag.created(namespace: namespace, value: value)
     @guidance
         -- Creating a tag is always its own explicit command. Saving an item
@@ -894,16 +923,16 @@ rule CreateTag {
 }
 
 rule RenameTag {
-    when: Applied(TagRenamed(tag, value))
+    when: TagRenamed(tag, value)
     requires: value = trimmed(value) and value != ""
-    requires: not exists Tags where this != tag and namespace = tag.namespace and lower(value) = lower(this.value)
+    requires: not exists Tag where this != tag and namespace = tag.namespace and lower(value) = lower(this.value)
     ensures: tag.value = value
     @guidance
         -- Items hold the Tag record, so the rename shows everywhere at once.
 }
 
 rule DeleteUnusedTag {
-    when: Applied(TagDeleted(tag))
+    when: TagDeleted(tag)
     requires: tag_uses(tag) = 0
     ensures: not exists tag
     @guidance
@@ -914,22 +943,22 @@ rule DeleteUnusedTag {
 }
 
 rule MergeTag {
-    when: Applied(TagMerged(from, into))
+    when: TagMerged(from, into)
     requires: from != into
     ensures:
-        for e in Entries where from in tags:
+        for e in Entry where from in tags:
             e.tags = e.tags - {from} + {into}
-        for b in Bullets where from in tags:
+        for b in Bullet where from in tags:
             b.tags = b.tags - {from} + {into}
-        for p in Paragraphs where from in tags:
+        for p in Paragraph where from in tags:
             p.tags = p.tags - {from} + {into}
-        for t in Targets:
+        for t in Target:
             ReweightedForMerge(t, from, into)
-        for s in Sections:
+        for s in Section:
             s.query = replace_tag(s.query, from, into)
-        for r in Rolls:
+        for r in Roll:
             r.query = replace_tag(r.query, from, into)
-        for p in People where from in tags:
+        for p in Person where from in tags:
             p.tags = p.tags - {from} + {into}
         not exists from
     @guidance
@@ -942,14 +971,14 @@ rule MergeTag {
 -- Registers ----------------------------------------------------------
 
 rule ApplyTagsInBulk {
-    when: Applied(TagsApplied(items, add, remove))
-    requires: items is not empty and has no item twice
+    when: TagsApplied(items, add, remove)
+    requires: items.count >= 1 and all_distinct(items)
     requires: items.all(i => exists i)
-    requires: add + remove is not empty and has no tag twice
-    requires: (add + remove).all(t => exists t)
+    requires: add.count + remove.count >= 1 and all_distinct(joined(add, remove))
+    requires: add.all(t => exists t) and remove.all(t => exists t)
     ensures:
         for i in items:
-            i.tags = (i.tags without remove) + (add not already in i.tags)
+            i.tags = with_tags(i.tags, add, remove)
     @guidance
         -- D49. Items are entries, bullets or paragraphs. The tags an item
         -- had keep their order; added tags follow in the order given. An
@@ -958,34 +987,37 @@ rule ApplyTagsInBulk {
 }
 
 rule GroupTags {
-    when: Applied(TagsGrouped(tags, group))
-    requires: tags is not empty and has no tag twice
+    when: TagsGrouped(tags, group)
+    requires: tags.count >= 1 and all_distinct(tags)
     requires: tags.all(t => exists t)
-    requires: group = null or group is non-blank with no surrounding spaces
+    requires: group = null or (group != "" and group = trimmed(group))
     ensures:
         for t in tags:
             t.group = group
 }
 
 rule SavePerson {
-    when: Applied(PersonSaved(person))
+    when: PersonSaved(person)
     requires: person.name != ""
-    requires: title, organisation, email and phone are each null or non-blank
+    requires: person.title = null or person.title != ""
+    requires: person.organisation = null or person.organisation != ""
+    requires: person.email = null or person.email != ""
+    requires: person.phone = null or person.phone != ""
     requires: person.tags.all(t => exists t)
-    requires: person.entries.all(e => exists e) and has no entry twice
+    requires: person.entries.all(e => exists e) and all_distinct(person.entries)
     ensures: Person = person
 }
 
 rule DeletePerson {
-    when: Applied(PersonDeleted(person))
+    when: PersonDeleted(person)
     requires: exists person
     ensures: not exists person
 }
 
 rule SaveRegister {
-    when: Applied(RegisterSaved(register, name))
+    when: RegisterSaved(register, name)
     requires: name = trimmed(name) and name != ""
-    requires: not exists Registers where this != register and lower(this.name) = lower(name)
+    requires: not exists Register where this != register and lower(this.name) = lower(name)
     requires: not register.is_default_changed
     ensures: register.name = name
     @guidance
@@ -995,22 +1027,22 @@ rule SaveRegister {
 }
 
 rule DeleteRegister {
-    when: Applied(RegisterDeleted(register))
+    when: RegisterDeleted(register)
     requires: not register.is_default
     requires: not exists Variants where register = register
-    requires: not exists Targets where register = register or register in fallback
+    requires: not exists Target where register = register or register in fallback
     ensures: not exists register
 }
 
 -- Items --------------------------------------------------------------
 
 rule SaveEntry {
-    when: Applied(EntrySaved(entry))
+    when: EntrySaved(entry)
     requires: entry.title != ""
     requires: valid_dates(entry.dates)
     requires: entry.tags.all(t => exists t)
     requires: valid_variants(entry.description, allow_empty_default: true)
-    requires: entry.bullets is a permutation of the bullets the entry already has
+    requires: same_members(entry.bullets, stored_bullets(entry))
     ensures: Entry = entry
     @guidance
         -- A Saved command carries the whole new value. It creates the record
@@ -1026,18 +1058,18 @@ rule SaveEntry {
 }
 
 rule DeleteEntry {
-    when: Applied(EntryDeleted(entry))
+    when: EntryDeleted(entry)
     requires: days_worked(entry) = 0
     ensures:
         not exists the Roll owned by entry
-        for r in Rolls:
+        for r in Roll:
             r.pins = r.pins without entry
             r.exclusions = r.exclusions without entry
-        for p in People:
+        for p in Person:
             p.entries = p.entries without entry
         for b in entry.bullets:
             not exists b
-        for s in Selections:
+        for s in Selection:
             s.marks = s.marks without entry and its bullets
         not exists entry.link
         not exists entry
@@ -1049,9 +1081,9 @@ rule DeleteEntry {
 }
 
 rule SaveBullet {
-    when: Applied(BulletSaved(bullet))
+    when: BulletSaved(bullet)
     requires: exists bullet.entry
-    requires: bullet.entry is the entry the bullet already belongs to, when it exists
+    requires: keeps_entry(bullet)
     requires: bullet.tags.all(t => exists t)
     requires: valid_variants(bullet.text, allow_empty_default: false)
     ensures: Bullet = bullet
@@ -1061,12 +1093,12 @@ rule SaveBullet {
 }
 
 rule DeleteBullet {
-    when: Applied(BulletDeleted(bullet))
+    when: BulletDeleted(bullet)
     ensures: not exists bullet
 }
 
 rule SaveParagraph {
-    when: Applied(ParagraphSaved(paragraph))
+    when: ParagraphSaved(paragraph)
     requires: paragraph.label != ""
     requires: paragraph.tags.all(t => exists t)
     requires: valid_variants(paragraph.text, allow_empty_default: false)
@@ -1074,17 +1106,17 @@ rule SaveParagraph {
 }
 
 rule DeleteParagraph {
-    when: Applied(ParagraphDeleted(paragraph))
+    when: ParagraphDeleted(paragraph)
     ensures: not exists paragraph
 }
 
 -- Profiles and Targets -----------------------------------------------
 
 rule SaveProfile {
-    when: Applied(ProfileSaved(profile))
+    when: ProfileSaved(profile)
     requires: profile.name != ""
     requires: profile.document in profile.template.documents
-    requires: profile.document is the document the profile already has, when it exists
+    requires: keeps_document(profile)
     requires: profile.sections.all(s => s.heading != "" and s.max_entries >= 1 and s.max_bullets >= 0)
     requires: profile.sections.all(s => tags_of(s.query).all(t => exists t))
     requires: profile.document = resume implies profile.sections.all(s => not s.binds_paragraphs and s.bound_kinds.count >= 1)
@@ -1093,28 +1125,28 @@ rule SaveProfile {
 }
 
 rule DeleteProfile {
-    when: Applied(ProfileDeleted(profile))
+    when: ProfileDeleted(profile)
     ensures:
-        for s in Selections where profile = profile:
+        for s in Selection where profile = profile:
             not exists s
         not exists profile
 }
 
 rule SaveTarget {
-    when: Applied(TargetSaved(target))
+    when: TargetSaved(target)
     requires: target.name != ""
     requires: target.weights.all(w => exists w.tag)
-    requires: no tag is weighted twice
+    requires: all_distinct(weighted_tags(target))
     requires: exists target.register
-    requires: target.fallback has no duplicates and ends in the default register
+    requires: all_distinct(target.fallback) and ends_in_default(target.fallback)
     requires: target.register.is_default or target.register not in target.fallback
     ensures: Target = target
 }
 
 rule DeleteTarget {
-    when: Applied(TargetDeleted(target))
+    when: TargetDeleted(target)
     ensures:
-        for s in Selections where target = target:
+        for s in Selection where target = target:
             not exists s
         not exists target
 }
@@ -1122,11 +1154,11 @@ rule DeleteTarget {
 -- Pins and exclusions ------------------------------------------------
 
 rule SetMark {
-    when: Applied(MarkSet(profile, target, item, mark))
+    when: MarkSet(profile, target, item, mark)
     requires: exists item
     requires: profile.document = resume implies item.kind in {entry, bullet}
     requires: profile.document = cover_letter implies item.kind = paragraph
-    ensures: Selection(profile, target).marks[item] = mark
+    ensures: MarkStored(profile, target, item, mark)
     @guidance
         -- mark is pinned, excluded or nothing. Nothing clears the mark. An
         -- item has at most one mark per pair, so it is never both pinned
@@ -1134,7 +1166,7 @@ rule SetMark {
 }
 
 rule ConfigureLint {
-    when: Applied(LintConfigured(settings))
+    when: LintConfigured(settings)
     requires: settings.all(s => s.scopes.count >= 1)
     requires: settings.all(s => s.rule.kind = max_length implies s.rule.limit > 0)
     requires: settings.all(s => s.rule.kind in {starts_with_verb, banned_words} implies s.rule.words.count >= 1)
@@ -1496,6 +1528,22 @@ rule SuggestPlacesForLocations {
 --   Text          a text exists for the target's audience, a fallback or
 --                 the default
 --
+-- A skills section chooses tags and a references section chooses people
+-- (D81). Their checks, in the same reporting order:
+--
+--   Switch        as above
+--   Kind          skills: the tag's namespace is one the section lists
+--   Agreed        references: the person has agreed to be a reference
+--   Rule          skills: the section's query admits the tag on its own;
+--                 references: it admits the person's tags
+--   Weight        skills: the target does not weigh the tag below zero
+--   Evidence      skills, only when the section asks for evidence: an
+--                 entry in the document, in full or in a roll, has the
+--                 tag, or a printed bullet has it
+--   Limit         as above; skills rank by weight, then evidence, then
+--                 name, and people by the number of entries in the
+--                 document they worked on, then name
+--
 -- An entry pinned to a roll is not checked for Kind, Rule or Days and
 -- always passes Limit. Checks after the first failure are reported as
 -- not reached.
@@ -1507,15 +1555,32 @@ rule ListDocumentLists {
         -- Changes nothing. The lists in reading order: each section of
         -- the profile in the draft's order, each followed by the rolls of
         -- the entries it prints; last the rolls whose entry is not
-        -- printed. Each row carries how many items the list prints. A
-        -- skills or references section is named with a note that the
-        -- page does not explain it (D80). Backend: Domain.Explain.
+        -- printed. Each row carries how many items the list prints.
+        -- Backend: Domain.Explain.
+}
+
+rule CountPages {
+    when: UserComposes(draft)
+    ensures: UserSeesPageCount(page_count(render_pdf(resolve_draft(draft))))
+    @guidance
+        -- Version 2.3, D83. Changes nothing and stores nothing. The draft
+        -- is typeset exactly as PublishSnapshot would typeset it and the
+        -- pages of the PDF are counted from its page tree. The composer
+        -- asks after each resolve. A resume of more than one page shows a
+        -- warning naming the count; a cover letter, or one page, shows the
+        -- count as plain text. The warning never blocks publishing.
+        -- Backend: Service.Publishing.countPages, Render.Pages.
 }
 
 rule ExplainItem {
     when: UserAsksWhyItem(draft, item)
     ensures: UserSeesItemWhy(explain_item(Library, draft, item))
     @guidance
+        -- item is a Subject: an entry, bullet or paragraph, a tag, or a
+        -- person. A tag gets one trace per skills section and a person one
+        -- per references section. For a tag the answer also lists the
+        -- entries in the document that show it, and for a person the
+        -- entries in the document worked on together (D81).
         -- Changes nothing. One trace for every list that can hold this
         -- sort of item: every section that binds entries, and every roll
         -- but its own, for an entry; every section that binds its entry's
@@ -1539,13 +1604,15 @@ rule ExplainList {
         -- check, how many passed, and the items it stopped, most recent
         -- first, 300 at most with the true count beside them. The items
         -- considered are every entry of the library for a section of
-        -- entries or a roll, and every paragraph for a paragraph section.
+        -- entries or a roll, every paragraph for a paragraph section,
+        -- every tag for a skills section and every person for a
+        -- references section.
         -- The number that pass the last stage is the number the document
         -- prints.
 }
 
 rule SetPlaces {
-    when: Applied(PlacesSet(entries, place))
+    when: PlacesSet(entries, place)
     requires: place_problems(place) = 0
     ensures:
         for e in entries:
@@ -1680,7 +1747,7 @@ rule StageRecord {
     when: StageRecord(run, record)
     requires: record.linked_entry = null or needs_review(diff(record))
     ensures:
-        for old in StagedCandidates where adapter = record.adapter and source_id = record.source_id and status = staged:
+        for old in StagedCandidate where adapter = record.adapter and source_id = record.source_id and status = staged:
             not exists old
         StagedCandidate.created(run: run, adapter: record.adapter,
                                 source_id: record.source_id, kind: record.kind,
@@ -1756,7 +1823,7 @@ rule ApplyDiff {
         for field in fields_to_take:
             candidate.linked_entry[field] = candidate.fields[field]
         SourceLink(candidate.linked_entry).synced = candidate.fields
-        candidate.status = if candidate.merge_target != null then merged else accepted
+        candidate.status = status_after_diff(candidate)
     @guidance
         -- Only the named fields are overwritten. A field the user edited
         -- since the last sync is overwritten only if the user names it.
@@ -1774,38 +1841,37 @@ rule RejectCandidate {
 ----------------------------------------------------------------------
 
 rule SaveRoll {
-    when: Applied(RollSaved(roll))
+    when: RollSaved(roll)
     requires: exists roll.owner
-    requires: roll.kinds is not empty
+    requires: roll.kinds.count >= 1
     requires: roll.max >= 1
     requires: roll.min_days >= 0
     requires: query_tags(roll.query).all(t => exists t)
     requires: (roll.pins + roll.exclusions).all(e => exists e and e != roll.owner)
-    requires: roll.pins + roll.exclusions has no entry twice
+    requires: all_distinct(joined(roll.pins, roll.exclusions))
     ensures: Roll(roll.owner) = roll
 }
 
 rule RemoveRoll {
-    when: Applied(RollRemoved(entry))
+    when: RollRemoved(entry)
     requires: exists Roll(entry)
     ensures: not exists Roll(entry)
 }
 
 rule SaveWorkDay {
-    when: Applied(WorkDaySaved(day))
+    when: WorkDaySaved(day)
     requires: day.title != ""
     requires: day.production = null or day.production != ""
     requires: day.location = null or day.location != ""
-    requires: day.wrap = null or (day.call != null and day.wrap > day.date at day.call)
+    requires: day.wrap = null or (day.call != null and wrap_follows_call(day))
     requires: day.attribution != counts_toward or exists day.entry
-    requires: day.calendar_uid = null
-              or WorkDays.none(o => o != day and o.calendar_uid = day.calendar_uid)
+    requires: day.calendar_uid = null or uid_is_free(day)
     ensures: WorkDay = day
 }
 
 rule AttributeWorkDays {
-    when: Applied(WorkDaysAttributed(days, attribution, entry))
-    requires: days is not empty and has no day twice
+    when: WorkDaysAttributed(days, attribution, entry)
+    requires: days.count >= 1 and all_distinct(days)
     requires: days.all(d => exists d)
     requires: attribution != counts_toward or exists entry
     ensures:
@@ -1815,25 +1881,27 @@ rule AttributeWorkDays {
 }
 
 rule DeleteWorkDay {
-    when: Applied(WorkDayDeleted(day))
+    when: WorkDayDeleted(day)
     requires: exists day
     ensures: not exists day
 }
 
 rule ImportCalendar {
     when: UserImportsCalendar(text)
-    requires: calendar_events(text) is not empty
+    requires: calendar_events(text).count >= 1
     ensures:
-        for d in calendar_work_days(text), first event per UID:
-            if exists o in WorkDays where o.calendar_uid = d.uid:
-                o.date, o.call, o.wrap, o.production, o.location, o.title = d's
-            else:
-                WorkDay.created(date: d.date, call: d.call, wrap: d.wrap,
-                                production: d.production, location: d.location,
-                                title: d.title, note: "", calendar_uid: d.uid,
-                                attribution: unassigned)
-    ensures: CalendarResult(events, work_days, added, updated, unchanged)
+        for d in calendar_work_days(text):
+            WorkDayFromCalendar(d)
+    ensures: CalendarResult(text)
     @guidance
+        -- calendar_work_days gives one day per UID, the first event with
+        -- that UID. WorkDayFromCalendar: when a WorkDay already has the
+        -- day's calendar_uid, its date, call, wrap, production, location
+        -- and title are set from the day and its note, attribution and
+        -- entry are left alone; otherwise a WorkDay is created from the
+        -- day with an empty note and attribution unassigned.
+        -- CalendarResult reports how many events were read and how many
+        -- work days were found, added, updated and left unchanged.
         -- D46. Backend: Adapter.ICal, Service.RecordWorkDays. Only days whose
         -- fields changed become WorkDaySaved events, committed as one
         -- batch. Text with no events is refused as input. A UTC time is
@@ -1843,9 +1911,9 @@ rule ImportCalendar {
 }
 
 rule SyncCalendar {
-    when: UserSyncsCalendar
-    requires: config.work_calendar_url_file is set
-    ensures: ImportCalendar(text fetched from the link)
+    when: UserSyncsCalendar()
+    requires: config.work_calendar_url_file != null
+    ensures: UserImportsCalendar(fetched_calendar(config.work_calendar_url_file))
     @guidance
         -- A webcal:// link is fetched over https. A failure is an upstream
         -- error whose text does not contain the link.
@@ -1856,8 +1924,8 @@ surface PeopleScreen {
 
     exposes:
         People
-        Entries
-        Tags
+        Entry
+        Tag
 
     provides:
         UserSendsCommands(commands)
@@ -1873,8 +1941,8 @@ surface WorkLogScreen {
     facing user: User
 
     exposes:
-        WorkDays
-        work_groups(WorkDays)
+        WorkDay
+        work_groups(WorkDay)
         config.work_calendar_url_file is set
 
     provides:
@@ -1995,62 +2063,62 @@ surface WorkLogScreen {
 ----------------------------------------------------------------------
 
 invariant ExactlyOneDefaultRegister {
-    Registers.count(r => r.is_default) = 1
+    Register.count(r => r.is_default) = 1
 }
 
 invariant OneDefaultVariant {
-    for e in Entries:
+    for e in Entry:
         e.description.count(v => v.register.is_default) = 1
-    for b in Bullets:
+    for b in Bullet:
         b.text.count(v => v.register.is_default) = 1
-    for p in Paragraphs:
+    for p in Paragraph:
         p.text.count(v => v.register.is_default) = 1
 }
 
 invariant OneVariantPerRegister {
-    for b in Bullets:
-        for r in Registers:
+    for b in Bullet:
+        for r in Register:
             b.text.count(v => v.register = r) <= 1
 }
 
 invariant ItemTagsAreRecords {
-    for e in Entries:
+    for e in Entry:
         e.tags.all(t => exists t)
-    for b in Bullets:
+    for b in Bullet:
         b.tags.all(t => exists t)
-    for p in Paragraphs:
+    for p in Paragraph:
         p.tags.all(t => exists t)
 }
 
 invariant TagValuesUniqueInNamespace {
-    for a in Tags:
-        for b in Tags:
+    for a in Tag:
+        for b in Tag:
             a != b and a.namespace = b.namespace implies lower(a.value) != lower(b.value)
 }
 
 invariant BulletBelongsToItsEntry {
-    for b in Bullets:
+    for b in Bullet:
         b in b.entry.bullets
 }
 
 invariant DateRangeOrdered {
-    for e in Entries:
+    for e in Entry:
         e.dates.kind = dated and e.dates.end_kind = until implies e.dates.end >= e.dates.start
 }
 
 invariant KindsStayApart {
-    for s in Sections:
+    for s in Section:
         s.profile.document = resume implies not s.binds_paragraphs
         s.profile.document = cover_letter implies s.binds_paragraphs
 }
 
 invariant FallbackEndsInDefault {
-    for t in Targets:
+    for t in Target:
         t.fallback.last.is_default
 }
 
 invariant AtLeastOneAtsSafeTemplate {
-    Templates.count(t => t.ats_safe) >= 1
+    Template.count(t => t.ats_safe) >= 1
 }
 
 -- The same inputs at the same log position always give an identical
@@ -2113,23 +2181,23 @@ invariant NoEmptySections {
 }
 
 invariant LogIsAppendOnly {
-    for e in DomainEvents:
+    for e in DomainEvent:
         e is never updated and never deleted
 }
 
 invariant SnapshotsAreImmutable {
-    for s in Snapshots:
+    for s in Snapshot:
         s is never updated and never deleted
 }
 
 invariant SentHasResume {
-    for a in Applications:
+    for a in Application:
         a.changes.any(c => c.to = "sent") implies a.resume != null
 }
 
 invariant OneLinkPerSourceRecord {
-    for a in SourceLinks:
-        for b in SourceLinks:
+    for a in SourceLink:
+        for b in SourceLink:
             a != b implies a.adapter != b.adapter or a.source_id != b.source_id
 }
 
@@ -2139,7 +2207,7 @@ invariant OneLinkPerSourceRecord {
 
 -- The one user, at the editor on the LAN. There is no sign-in.
 actor User {
-    identified_by: reaching the editor listener
+    identified_by: reaches_editor_listener()
 }
 
 -- Anyone holding a share link.
@@ -2155,13 +2223,13 @@ surface LibraryScreens {
     facing user: User
 
     exposes:
-        Entries
-        Bullets
-        Paragraphs
-        Tags
-        Registers
-        Rolls
-        for e in Entries: days_worked(e)
+        Entry
+        Bullet
+        Paragraph
+        Tag
+        Register
+        Roll
+        for e in Entry: days_worked(e)
         lint_warnings(Library)
 
     provides:
@@ -2190,9 +2258,9 @@ surface StructureScreens {
     facing user: User
 
     exposes:
-        Profiles
-        Targets
-        Templates
+        Profile
+        Target
+        Template
 
     provides:
         UserSendsCommands(commands)
@@ -2212,9 +2280,9 @@ surface Composer {
     facing user: User
 
     exposes:
-        Profiles
-        Targets
-        Applications where status = drafted
+        Profile
+        Target
+        Application where status = drafted
         resolve_draft(draft)
         Selection(draft.profile, draft.target).marks
 
@@ -2255,8 +2323,8 @@ surface PublishedScreens {
     facing user: User
 
     exposes:
-        Snapshots
-        Applications
+        Snapshot
+        Application
 
     provides:
         UserIssuesToken(snapshot)
@@ -2264,7 +2332,7 @@ surface PublishedScreens {
             when token.status = live
         UserDownloads(snapshot, format)
         UserCreatesApplication(company, role, applied_on, notes)
-        for application in Applications:
+        for application in Application:
             UserAttachesSnapshots(application, resume, letter)
                 when application.status = drafted
             UserUpdatesNotes(application, notes)
@@ -2277,11 +2345,11 @@ surface ImportScreen {
     facing user: User
 
     exposes:
-        StagedCandidates where status = staged
+        StagedCandidate where status = staged
 
     provides:
         UserRunsImport(source)
-        for candidate in StagedCandidates where status = staged:
+        for candidate in StagedCandidate where status = staged:
             UserDecides(candidate, accept, fields, tags)
                 when candidate.linked_entry = null
             UserDecides(candidate, merge_into, entry)
@@ -2791,13 +2859,49 @@ open question "Should re-import compare bullets? Options under discussion: no (n
 --     page explains that same document, and the choice is still there
 --     after visiting another page; before 2.2 leaving the composer
 --     cleared it. A recipient changes no choice of items, so
---     explanations use none. The choice is not saved: a reload clears it.
+--     explanations use none. Until 2.3 a reload cleared it; see D84.
 -- D79 The pictures are drawn with Hylograph (hylograph-selection 0.5.1
 --     for the trees and their interpreter, hylograph-layout 0.3.0 for
 --     the flow layout), pinned as flake inputs at the revisions registry
 --     package set 77.4.0 names. Both are PureScript with small foreign
 --     modules and need no npm package. Their sources give compiler
 --     warnings of their own; the application's modules give none.
--- D80 Skills and references sections are named in the list of lists but
---     not explained: they are derived from the entries the document
---     prints, not chosen item by item.
+-- D80 Withdrawn in version 2.3 by D81. It said skills and references
+--     sections were named in the list of lists but not explained.
+-- D81 The Why page explains skills and references. A question is about a
+--     Subject: an item, a tag or a person. The resolver's ranking of
+--     skills and of references moved into functions it shares with
+--     Domain.Explain (holdings, evidenceFor, rankSkills, rankReferences),
+--     as the entry ranking did in D75, and whether a skill or reference
+--     is printed is read from the resolved document. For a skill the
+--     answer names the entries in the document that show it; for a
+--     person, the entries in the document worked on together.
+-- D82 A roll can leave the years out and list titles alone, to save
+--     room. It is a field of the roll, hide_years, and the resolver
+--     writes an empty years text for each listed entry, which every
+--     renderer already prints as the bare title. The order of the list
+--     does not change.
+-- D83 The composer shows how many pages the draft makes as a PDF and
+--     warns when a resume runs past one. The count comes from typesetting
+--     the draft with the same template and fonts as publishing, because
+--     only the typesetter knows where pages break; the HTML preview has
+--     no pages. Render.Pages reads the count from the PDF's page tree.
+--     The count is asked for after the preview has its answer, so the
+--     preview is never held up by it.
+-- D84 The composer's choice (D78) is written to the browser's storage on
+--     every change, under the key curriculum-vitae.choice, and read back
+--     at startup. When the library arrives, a remembered profile, target
+--     or section that no longer exists is dropped. Storage that is
+--     missing or unreadable gives nothing chosen. It is per browser and
+--     is not part of the library.
+-- D85 The checker errors are fixed with no change to behaviour. A rule
+--     that reacts to an event names the event directly in when:, as in
+--     TagRenamed(tag, value), where it used to wrap it in Applied(...);
+--     CommitBatch's guidance says that applying an event raises the
+--     trigger of that name. Requirements that were written as prose are
+--     now calls to named black-box functions (all_distinct, joined,
+--     same_members, keeps_entry, keeps_document, weighted_tags,
+--     ends_in_default, with_tags, wrap_follows_call, uid_is_free,
+--     linked_or, status_after_diff), each of which Domain.Decide or
+--     Domain.Library implements. Date and Time are declared as values.
+--     Collections are written with the entity's own name.
